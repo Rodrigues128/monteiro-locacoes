@@ -19,7 +19,7 @@ import { Link } from "react-router-dom";
 
 /** @typedef {{ id?: string, name?: string, document_number?: string, phone?: string }} Customer */
 /** @typedef {{ original_name: string, quantity: number, products?: { name?: string } | { name?: string }[] }} ReservationItem */
-/** @typedef {{ id: string, event_date: string, start_time?: string | null, end_time?: string | null, delivery_date?: string | null, delivery_time?: string | null, pickup_date?: string | null, pickup_time?: string | null, address?: string | null, venue_type?: string | null, notes?: string | null, total_amount?: number | null, amount_paid?: number | null, delivered?: boolean, picked_up?: boolean, status: string, customers?: Customer | Customer[], appointment_items?: ReservationItem[] }} Reservation */
+/** @typedef {{ id: string, event_date: string, start_time?: string | null, end_time?: string | null, delivery_date?: string | null, delivery_time?: string | null, pickup_date?: string | null, pickup_time?: string | null, address?: string | null, venue_type?: string | null, notes?: string | null, total_amount?: number | null, amount_paid?: number | null, third_party_cost?: number | null, monitor_cost?: number | null, delivered?: boolean, picked_up?: boolean, status: string, customers?: Customer | Customer[], appointment_items?: ReservationItem[] }} Reservation */
 
 const statusLabels = {
   confirmed: "Confirmada",
@@ -228,7 +228,7 @@ export default function Reservations() {
       const { data, error } = await supabase
         .from("appointments")
         .select(
-          "id, event_date, start_time, end_time, delivery_date, delivery_time, pickup_date, pickup_time, address, venue_type, notes, total_amount, amount_paid, delivered, picked_up, status, customers(name, document_number, phone), appointment_items(quantity, original_name, products(name))",
+          "id, event_date, start_time, end_time, delivery_date, delivery_time, pickup_date, pickup_time, address, venue_type, notes, total_amount, amount_paid, third_party_cost, monitor_cost, delivered, picked_up, status, customers(name, document_number, phone), appointment_items(quantity, original_name, products(name))",
         )
         .order("event_date", { ascending: true });
       if (error) throw error;
@@ -326,6 +326,8 @@ export default function Reservations() {
           ? ""
           : String(reservation.total_amount),
       amount_paid: String(reservation.amount_paid ?? 0),
+      third_party_cost: String(reservation.third_party_cost ?? 0),
+      monitor_cost: String(reservation.monitor_cost ?? 0),
     });
   };
 
@@ -334,7 +336,9 @@ export default function Reservations() {
     if (!editingReservation || !editData) return;
     const amountPaid = Number(editData.amount_paid || 0);
     const totalAmount = editData.total_amount === "" ? null : Number(editData.total_amount);
-    if (!Number.isFinite(amountPaid) || amountPaid < 0 || (totalAmount !== null && (!Number.isFinite(totalAmount) || totalAmount < 0))) {
+    const thirdPartyCost = Number(editData.third_party_cost || 0);
+    const monitorCost = Number(editData.monitor_cost || 0);
+    if (!Number.isFinite(amountPaid) || amountPaid < 0 || (totalAmount !== null && (!Number.isFinite(totalAmount) || totalAmount < 0)) || !Number.isFinite(thirdPartyCost) || thirdPartyCost < 0 || !Number.isFinite(monitorCost) || monitorCost < 0) {
       setNotice("Informe valores válidos e iguais ou maiores que zero.");
       return;
     }
@@ -354,6 +358,8 @@ export default function Reservations() {
           notes: editData.notes.trim() || null,
           total_amount: totalAmount,
           amount_paid: amountPaid,
+          third_party_cost: thirdPartyCost,
+          monitor_cost: monitorCost,
         })
         .eq("id", editingReservation.id);
       if (error) throw error;
@@ -555,6 +561,8 @@ export default function Reservations() {
                     <th className="px-4 py-4">Serviços</th>
                     <th className="px-4 py-4">Valor total</th>
                     <th className="px-4 py-4">Pago</th>
+                    <th className="px-4 py-4">Terceiro</th>
+                    <th className="px-4 py-4">Monitor</th>
                     <th className="px-4 py-4">Entregue</th>
                     <th className="px-4 py-4">Retirado</th>
                     <th className="px-4 py-4">Ações</th>
@@ -615,6 +623,8 @@ export default function Reservations() {
                           <span className={`mt-1 inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${getPaymentStatusClass(paymentStatus)}`}>{paymentStatus}</span>
                           {reservation.total_amount !== null && reservation.total_amount !== undefined && <p className="mt-1 text-xs text-slate-500">Saldo: {formatMoney(Math.max(0, Number(reservation.total_amount) - Number(reservation.amount_paid || 0)))}</p>}
                         </td>
+                        <td className="whitespace-nowrap px-4 py-4 font-semibold text-slate-700">{formatMoney(reservation.third_party_cost || 0)}</td>
+                        <td className="whitespace-nowrap px-4 py-4 font-semibold text-slate-700">{formatMoney(reservation.monitor_cost || 0)}</td>
                         <td className="px-4 py-4">
                           <button type="button" disabled={trackingBusyId === reservation.id} onClick={() => toggleTrackingStatus(reservation, "delivered", "Entrega realizada")} aria-pressed={Boolean(reservation.delivered)} className={`rounded-xl px-3 py-2 text-xs font-bold disabled:opacity-50 ${reservation.delivered ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
                             {reservation.delivered ? "Sim" : "Não"}
@@ -672,6 +682,8 @@ export default function Reservations() {
                 <label className="text-sm font-bold text-slate-700 sm:col-span-2">Tipo de endereço<input type="text" value={editData.venue_type} onChange={(event) => setEditData({ ...editData, venue_type: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" placeholder="Ex.: residência, salão ou área rural" /></label>
                 <label className="text-sm font-bold text-slate-700">Valor total (R$)<input type="number" min="0" step="0.01" value={editData.total_amount} onChange={(event) => setEditData({ ...editData, total_amount: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
                 <label className="text-sm font-bold text-slate-700">Sinal / valor já pago (R$)<input type="number" min="0" step="0.01" value={editData.amount_paid} onChange={(event) => setEditData({ ...editData, amount_paid: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
+                <label className="text-sm font-bold text-slate-700">Gasto com terceiro (R$)<input type="number" min="0" step="0.01" value={editData.third_party_cost} onChange={(event) => setEditData({ ...editData, third_party_cost: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
+                <label className="text-sm font-bold text-slate-700">Gasto com monitor (R$)<input type="number" min="0" step="0.01" value={editData.monitor_cost} onChange={(event) => setEditData({ ...editData, monitor_cost: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
               </div>
               <label className="block text-sm font-bold text-slate-700">Observações<textarea rows={4} value={editData.notes} onChange={(event) => setEditData({ ...editData, notes: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" placeholder="Instruções para entrega, retirada ou montagem" /></label>
               <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
