@@ -34,6 +34,7 @@ const contentItems: NavigationItem[] = [
 ];
 
 const scheduleItems: NavigationItem[] = [
+  { href: "/admin/agenda", label: "Agenda", icon: CalendarDays, exact: true },
   { href: "/admin/reservas", label: "Reservas", icon: CalendarDays, exact: true, countKey: "reservations" },
   { href: "/admin/disponibilidade", label: "Disponibilidade", icon: CalendarDays, exact: true },
   { href: "/admin/agendamentos/revisar", label: "Revisar mensagens", icon: ClipboardCheck, exact: true, countKey: "reviews" },
@@ -69,11 +70,11 @@ function NavigationLinks({ items, counts, compact = false }: { items: Navigation
         key={item.href}
         to={item.href}
         aria-current={active ? "page" : undefined}
-        className={`inline-flex items-center gap-3 rounded-2xl font-bold transition ${compact ? "shrink-0 px-3 py-2.5 text-sm" : "w-full px-4 py-3 text-sm"} ${active ? "bg-[#00BFFF] text-white shadow-[0_12px_24px_rgba(0,191,255,0.22)]" : compact ? "text-slate-500 hover:bg-slate-50 hover:text-slate-900" : "text-slate-300 hover:bg-white/10 hover:text-white"}`}
+        className={`inline-flex items-center gap-3 rounded-lg font-semibold transition ${compact ? "shrink-0 px-3 py-2.5 text-sm" : "w-full px-3 py-2.5 text-sm"} ${active ? "bg-[#eff4f0] text-[#315745]" : compact ? "text-[#77827a] hover:bg-[#f6f8f5] hover:text-[#365b49]" : "text-[#77827a] hover:bg-[#f6f8f5] hover:text-[#365b49]"}`}
       >
         <Icon size={compact ? 16 : 18} />
         {item.label}
-        {count !== undefined && !compact && <span className={`ml-auto grid h-6 min-w-6 place-items-center rounded-lg px-1 text-xs ${active ? "bg-white/20 text-white" : "bg-white/10 text-white"}`}>{count}</span>}
+        {count !== undefined && !compact && <span className={`ml-auto grid h-6 min-w-6 place-items-center rounded-md px-1 text-xs ${active ? "bg-white text-[#315745]" : "bg-[#f0f2f0] text-slate-500"}`}>{count}</span>}
       </Link>
     );
   });
@@ -103,9 +104,9 @@ export default function AdminWorkspace({ children }: AdminWorkspaceProps) {
   }, []);
 
   return (
-    <main className="min-h-screen bg-[#f3f8fa] text-slate-900">
-      <div className="min-h-screen lg:pl-72">
-        <aside className="fixed inset-y-0 left-0 z-30 hidden w-72 flex-col overflow-y-auto bg-slate-950 px-5 py-7 text-white lg:flex">
+    <main className="min-h-screen bg-[#f7f8f6] text-[#25352e]">
+      <div className="min-h-screen lg:pl-64">
+        <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col overflow-y-auto border-r border-[#e9ede9] bg-white px-4 py-6 lg:flex">
           <Link to="/admin" className="flex items-center gap-3 px-3">
             <img src="/images/logo.jpg" alt="Monteiro Locações" className="h-11 w-11 rounded-2xl object-cover" />
             <div>
@@ -114,38 +115,38 @@ export default function AdminWorkspace({ children }: AdminWorkspaceProps) {
             </div>
           </Link>
 
-          <p className="mt-12 px-3 text-[10px] font-black uppercase tracking-[.18em] text-slate-500">Central de gestão</p>
+          <p className="mt-10 px-3 text-[9px] font-bold uppercase tracking-[.12em] text-[#a3aca5]">Central de gestão</p>
           <nav aria-label="Navegação administrativa" className="mt-3 space-y-1">
             <NavigationLinks items={contentItems} counts={counts} />
           </nav>
 
-          <p className="mt-9 px-3 text-[10px] font-black uppercase tracking-[.18em] text-slate-500">Operação diária</p>
+          <p className="mt-7 px-3 text-[9px] font-bold uppercase tracking-[.12em] text-[#a3aca5]">Operação diária</p>
           <nav aria-label="Navegação da agenda" className="mt-3 space-y-1">
             <NavigationLinks items={scheduleItems} counts={counts} />
           </nav>
 
-          <p className="mt-9 px-3 text-[10px] font-black uppercase tracking-[.18em] text-slate-500">Comercial e financeiro</p>
+          <p className="mt-7 px-3 text-[9px] font-bold uppercase tracking-[.12em] text-[#a3aca5]">Comercial e financeiro</p>
           <nav aria-label="Navegação comercial" className="mt-3 space-y-1">
             <NavigationLinks items={commercialItems} counts={counts} />
           </nav>
 
-          <p className="mt-9 px-3 text-[10px] font-black uppercase tracking-[.18em] text-slate-500">Gestão</p>
+          <p className="mt-7 px-3 text-[9px] font-bold uppercase tracking-[.12em] text-[#a3aca5]">Gestão</p>
           <nav aria-label="Navegação de gestão" className="mt-3 space-y-1">
             <NavigationLinks items={managementItems} counts={counts} />
           </nav>
 
-          <div className="mt-auto space-y-4 border-t border-white/10 pt-5">
-            <div className="rounded-2xl bg-white/5 px-4 py-3">
-              <p className="text-xs font-bold text-slate-400">Gestão Monteiro</p>
-              <p className="mt-1 text-sm font-black">Painel administrativo</p>
+          <div className="mt-auto space-y-3 border-t border-[#e9ede9] pt-4">
+            <div className="rounded-lg bg-[#f7f8f6] px-3 py-3">
+              <p className="text-xs font-semibold text-slate-400">Gestão Monteiro</p>
+              <p className="mt-1 text-sm font-bold text-[#3b4941]">Painel administrativo</p>
             </div>
-            <a href="/" className="flex items-center gap-3 rounded-2xl bg-white/10 px-4 py-3 text-sm font-bold text-white transition hover:bg-white/15">
+            <a href="/" className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-[#77827a] transition hover:bg-[#f6f8f5] hover:text-[#365b49]">
               <ExternalLink size={17} /> Ver site público
             </a>
           </div>
         </aside>
 
-        <div className="min-w-0 flex-1 p-5 sm:p-8 lg:p-10">
+        <div className="min-w-0 flex-1 p-5 sm:p-8 lg:p-9">
           <header className="flex items-center gap-3 lg:hidden">
             <img src="/images/logo.jpg" alt="Monteiro Locações" className="h-11 w-11 rounded-2xl object-cover" />
             <div>
@@ -153,7 +154,7 @@ export default function AdminWorkspace({ children }: AdminWorkspaceProps) {
               <p className="mt-1 text-[10px] font-black tracking-[.2em] text-[#00BFFF]">LOCAÇÕES</p>
             </div>
           </header>
-          <nav aria-label="Navegação administrativa" className="mt-6 flex gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm lg:hidden">
+          <nav aria-label="Navegação administrativa" className="mt-6 flex gap-1 overflow-x-auto rounded-xl border border-[#e9ede9] bg-white p-1.5 shadow-sm lg:hidden">
             <NavigationLinks items={[...contentItems, ...scheduleItems, ...commercialItems, ...managementItems]} counts={counts} compact />
           </nav>
           {children}

@@ -203,7 +203,7 @@ function GallerySection({ gallery, onUpload, onUpdate, onRemove }) {
 }
 
 function SidebarLink({ href, icon: Icon, children, count, active = false, primary = false }: SidebarLinkProps) {
-  return <Link to={href} className={`flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-sm font-bold transition ${active ? "bg-[#00BFFF] text-white shadow-[0_10px_20px_rgba(0,191,255,0.18)]" : primary ? "border border-cyan-300/20 bg-white/5 text-cyan-100 hover:bg-white/10" : "text-slate-300 hover:bg-white/10 hover:text-white"}`}><Icon size={18} /> {children}{count !== undefined && <span className={`ml-auto grid h-6 min-w-6 place-items-center rounded-lg px-1 text-xs ${active ? "bg-white/20" : "bg-white/10 text-white"}`}>{count}</span>}</Link>;
+  return <Link to={href} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold transition ${active ? "bg-[#eff4f0] text-[#315745]" : primary ? "bg-[#477664] text-white hover:bg-[#315745]" : "text-[#77827a] hover:bg-[#f6f8f5] hover:text-[#365b49]"}`}><Icon size={17} /> {children}{count !== undefined && <span className={`ml-auto grid h-6 min-w-6 place-items-center rounded-md px-1 text-xs ${active ? "bg-white text-[#315745]" : primary ? "bg-white/20 text-white" : "bg-[#f0f2f0] text-slate-500"}`}>{count}</span>}</Link>;
 }
 
 function formatMoney(value) {
@@ -259,7 +259,7 @@ function CrmOverview({ reservations, pendingReviewCount, setTab }) {
       </section>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <article className="rounded-3xl bg-gradient-to-br from-[#00BFFF] to-[#008fc0] p-5 text-white shadow-[0_14px_30px_rgba(0,191,255,0.2)]"><CalendarClock size={21} className="text-white/80" /><p className="mt-5 text-sm font-bold text-white/80">Reservas confirmadas</p><p className="mt-1 text-4xl font-black">{confirmed.length}</p><Link to="/admin/reservas" className="mt-4 inline-flex text-xs font-bold text-white underline-offset-4 hover:underline">Ver agenda →</Link></article>
+        <article className="rounded-3xl bg-gradient-to-br from-[#477664] to-[#315745] p-5 text-white shadow-[0_14px_30px_rgba(71,118,100,0.2)]"><CalendarClock size={21} className="text-white/80" /><p className="mt-5 text-sm font-bold text-white/80">Reservas confirmadas</p><p className="mt-1 text-4xl font-black">{confirmed.length}</p><Link to="/admin/agenda" className="mt-4 inline-flex text-xs font-bold text-white underline-offset-4 hover:underline">Ver agenda →</Link></article>
         <article className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm"><ClipboardCheck size={21} className="text-amber-500" /><p className="mt-5 text-sm font-bold text-slate-500">Aguardando revisão</p><p className="mt-1 text-4xl font-black">{pendingReviewCount}</p><Link to="/admin/agendamentos/revisar" className="mt-4 inline-flex text-xs font-bold text-[#008fc0] hover:underline">Abrir fila →</Link></article>
         <article className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm"><CircleDollarSign size={21} className="text-emerald-500" /><p className="mt-5 text-sm font-bold text-slate-500">Receita prevista</p><p className="mt-1 text-2xl font-black">{formatMoney(totalRevenue)}</p><p className="mt-4 text-xs font-semibold text-slate-400">Reservas confirmadas</p></article>
         <article className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm"><Users size={21} className="text-violet-500" /><p className="mt-5 text-sm font-bold text-slate-500">Clientes atendidos</p><p className="mt-1 text-4xl font-black">{customers.size}</p><Link to="/admin/clientes" className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-[#008fc0] hover:underline">Ver clientes <ArrowUpRight size={13} /></Link></article>
@@ -284,24 +284,25 @@ export default function AdminDashboard({ products, gallery, reservations, pendin
   const activeGallery = gallery.filter((image) => image.active).length;
 
   return (
-    <main className="min-h-screen bg-[#f3f8fa] text-slate-900">
-      <div className="min-h-screen lg:pl-72">
-        <aside className="fixed inset-y-0 left-0 z-30 hidden w-72 flex-col overflow-y-auto bg-slate-950 px-5 py-7 text-white lg:flex">
+    <main className="min-h-screen bg-[#f7f8f6] text-[#25352e]">
+      <div className="min-h-screen lg:pl-64">
+        <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col overflow-y-auto border-r border-[#e9ede9] bg-white px-4 py-6 lg:flex">
           <Link to="/admin" className="flex items-center gap-3 px-3"><img src="/images/logo.jpg" alt="Monteiro Locações" className="h-11 w-11 rounded-2xl object-cover" /><div><p className="font-black leading-none">MONTEIRO</p><p className="mt-1 text-[10px] font-black tracking-[.2em] text-[#00BFFF]">LOCAÇÕES</p></div></Link>
-          <p className="mt-12 px-3 text-[10px] font-black uppercase tracking-[.18em] text-slate-500">Central de gestão</p>
+          <p className="mt-10 px-3 text-[9px] font-bold uppercase tracking-[.12em] text-[#a3aca5]">Central de gestão</p>
           <nav className="mt-3 space-y-1">
-            <button onClick={() => setTab("overview")} className={`flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${overviewTab ? "bg-[#00BFFF] text-white shadow-[0_10px_20px_rgba(0,191,255,0.18)]" : "text-slate-300 hover:bg-white/10 hover:text-white"}`}><LayoutDashboard size={18} /> Visão geral</button>
-            <button onClick={() => setTab("products")} className={`flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${productsTab ? "bg-[#00BFFF] text-white shadow-[0_10px_20px_rgba(0,191,255,0.18)]" : "text-slate-300 hover:bg-white/10 hover:text-white"}`}><LayoutDashboard size={18} /> Brinquedos e catálogo <span className={`ml-auto grid h-6 min-w-6 place-items-center rounded-lg px-1 text-xs ${productsTab ? "bg-white/20" : "bg-white/10 text-white"}`}>{products.length}</span></button>
-            <button onClick={() => setTab("gallery")} className={`flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${galleryTab ? "bg-[#00BFFF] text-white shadow-[0_10px_20px_rgba(0,191,255,0.18)]" : "text-slate-300 hover:bg-white/10 hover:text-white"}`}><Images size={18} /> Galeria <span className={`ml-auto grid h-6 min-w-6 place-items-center rounded-lg px-1 text-xs ${galleryTab ? "bg-white/20" : "bg-white/10 text-white"}`}>{gallery.length}</span></button>
+            <button onClick={() => setTab("overview")} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition ${overviewTab ? "bg-[#eff4f0] text-[#315745]" : "text-[#77827a] hover:bg-[#f6f8f5] hover:text-[#365b49]"}`}><LayoutDashboard size={17} /> Visão geral</button>
+            <button onClick={() => setTab("products")} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition ${productsTab ? "bg-[#eff4f0] text-[#315745]" : "text-[#77827a] hover:bg-[#f6f8f5] hover:text-[#365b49]"}`}><LayoutDashboard size={17} /> Brinquedos e catálogo <span className={`ml-auto grid h-6 min-w-6 place-items-center rounded-md px-1 text-xs ${productsTab ? "bg-white text-[#315745]" : "bg-[#f0f2f0] text-slate-500"}`}>{products.length}</span></button>
+            <button onClick={() => setTab("gallery")} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition ${galleryTab ? "bg-[#eff4f0] text-[#315745]" : "text-[#77827a] hover:bg-[#f6f8f5] hover:text-[#365b49]"}`}><Images size={17} /> Galeria <span className={`ml-auto grid h-6 min-w-6 place-items-center rounded-md px-1 text-xs ${galleryTab ? "bg-white text-[#315745]" : "bg-[#f0f2f0] text-slate-500"}`}>{gallery.length}</span></button>
           </nav>
-          <p className="mt-9 px-3 text-[10px] font-black uppercase tracking-[.18em] text-slate-500">Operação diária</p>
+          <p className="mt-7 px-3 text-[9px] font-bold uppercase tracking-[.12em] text-[#a3aca5]">Operação diária</p>
           <nav className="mt-3 space-y-1">
+            <SidebarLink href="/admin/agenda" icon={CalendarDays}>Agenda</SidebarLink>
             <SidebarLink href="/admin/reservas" icon={CalendarDays} count={reservations.length}>Reservas</SidebarLink>
             <SidebarLink href="/admin/disponibilidade" icon={CalendarRange}>Disponibilidade</SidebarLink>
             <SidebarLink href="/admin/agendamentos/revisar" icon={ClipboardCheck} count={pendingReviewCount}>Revisar mensagens</SidebarLink>
             <SidebarLink href="/admin/agendamentos" icon={MessageSquarePlus} primary>Importar mensagem</SidebarLink>
           </nav>
-          <p className="mt-9 px-3 text-[10px] font-black uppercase tracking-[.18em] text-slate-500">Comercial e financeiro</p>
+          <p className="mt-7 px-3 text-[9px] font-bold uppercase tracking-[.12em] text-[#a3aca5]">Comercial e financeiro</p>
           <nav className="mt-3 space-y-1">
             <SidebarLink href="/admin/clientes" icon={Users}>Clientes</SidebarLink>
             <SidebarLink href="/admin/orcamentos" icon={FileText}>Orçamentos</SidebarLink>
@@ -309,22 +310,22 @@ export default function AdminDashboard({ products, gallery, reservations, pendin
             <SidebarLink href="/admin/contratos" icon={FileCheck2}>Contratos</SidebarLink>
             <SidebarLink href="/admin/recibos" icon={ReceiptText}>Recibos</SidebarLink>
           </nav>
-          <p className="mt-9 px-3 text-[10px] font-black uppercase tracking-[.18em] text-slate-500">Gestão</p>
+          <p className="mt-7 px-3 text-[9px] font-bold uppercase tracking-[.12em] text-[#a3aca5]">Gestão</p>
           <nav className="mt-3 space-y-1">
             <SidebarLink href="/admin/estatisticas" icon={BarChart3}>Estatísticas</SidebarLink>
             <SidebarLink href="/admin/empresa" icon={Building2}>Empresa</SidebarLink>
           </nav>
-          <div className="mt-auto space-y-3 border-t border-white/10 pt-5">
-            <div className="rounded-2xl bg-white/5 px-4 py-3"><p className="text-xs font-bold text-slate-400">Gestão Monteiro</p><p className="mt-1 text-sm font-black">Painel administrativo</p></div>
-            <a href="/" className="flex items-center gap-3 rounded-2xl bg-white/10 px-4 py-3 text-sm font-bold text-white transition hover:bg-white/15"><ExternalLink size={17} /> Ver site público</a>
-            <button onClick={onSignOut} className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-sm font-bold text-slate-300 transition hover:bg-rose-500/10 hover:text-rose-300"><LogOut size={17} /> Sair do painel</button>
+          <div className="mt-auto space-y-2 border-t border-[#e9ede9] pt-4">
+            <div className="rounded-lg bg-[#f7f8f6] px-3 py-3"><p className="text-xs font-semibold text-slate-400">Gestão Monteiro</p><p className="mt-1 text-sm font-bold text-[#3b4941]">Painel administrativo</p></div>
+            <a href="/" className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-[#77827a] transition hover:bg-[#f6f8f5] hover:text-[#365b49]"><ExternalLink size={17} /> Ver site público</a>
+            <button onClick={onSignOut} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-[#77827a] transition hover:bg-rose-50 hover:text-rose-700"><LogOut size={17} /> Sair do painel</button>
           </div>
         </aside>
 
         <div className="min-w-0 flex-1 p-5 sm:p-8 lg:p-10">
           <header className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3 lg:hidden"><img src="/images/logo.jpg" alt="Monteiro Locações" className="h-11 w-11 rounded-2xl object-cover" /><p className="font-black">MONTEIRO<br /><span className="text-xs tracking-[.18em] text-[#00BFFF]">LOCAÇÕES</span></p></div>
-            <div className="hidden lg:block"><p className="text-xs font-black uppercase tracking-[.2em] text-[#00BFFF]">Painel administrativo</p><h1 className="mt-2 text-3xl font-black tracking-[-.04em]">Organize o site e a agenda</h1></div>
+            <div className="hidden lg:block"><p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#477664]">Painel administrativo</p><h1 className="mt-2 text-3xl font-black tracking-[-.04em] text-[#253d33]">Organize o site e a agenda</h1></div>
             <div className="flex items-center gap-2"><a href="/" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold"><ExternalLink size={16} /> <span className="hidden sm:inline">Ver site</span></a><button onClick={onSignOut} className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-bold text-white"><LogOut size={16} /> <span className="hidden sm:inline">Sair</span></button></div>
           </header>
 
@@ -332,6 +333,7 @@ export default function AdminDashboard({ products, gallery, reservations, pendin
             <button onClick={() => setTab("overview")} className={`rounded-2xl px-4 py-3 text-sm font-bold ${overviewTab ? "bg-[#00BFFF] text-white" : "bg-white text-slate-600"}`}>Visão geral</button>
             <button onClick={() => setTab("products")} className={`rounded-2xl px-4 py-3 text-sm font-bold ${productsTab ? "bg-[#00BFFF] text-white" : "bg-white text-slate-600"}`}>Catálogo ({products.length})</button>
             <button onClick={() => setTab("gallery")} className={`rounded-2xl px-4 py-3 text-sm font-bold ${galleryTab ? "bg-[#00BFFF] text-white" : "bg-white text-slate-600"}`}>Galeria ({gallery.length})</button>
+            <Link to="/admin/agenda" className="rounded-2xl bg-white px-4 py-3 text-center text-sm font-bold text-slate-600">Agenda</Link>
             <Link to="/admin/reservas" className="rounded-2xl bg-white px-4 py-3 text-center text-sm font-bold text-slate-600">Reservas</Link>
             <Link to="/admin/agendamentos" className="rounded-2xl bg-slate-950 px-4 py-3 text-center text-sm font-bold text-white">Importar mensagem</Link>
           </div>

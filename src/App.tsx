@@ -8,6 +8,7 @@ const Admin = lazy(() => import("@/pages/Admin"));
 const AppointmentImport = lazy(() => import("@/pages/AppointmentImport"));
 const AppointmentReview = lazy(() => import("@/pages/AppointmentReview"));
 const Reservations = lazy(() => import("@/pages/Reservations"));
+const Agenda = lazy(() => import("@/pages/Agenda"));
 const CrmModule = lazy(() => import("@/pages/CrmModule"));
 
 function LoadingRoute() {
@@ -25,6 +26,7 @@ function App() {
           <Route path="/admin/agendamentos" element={<AppointmentImport />} />
           <Route path="/admin/agendamentos/revisar" element={<AppointmentReview />} />
           <Route path="/admin/reservas" element={<Reservations />} />
+          <Route path="/admin/agenda" element={<Agenda />} />
           <Route path="/admin/brinquedos" element={<Navigate to="/admin?tab=products" replace />} />
           <Route path="/admin/catalogo" element={<Navigate to="/admin?tab=products" replace />} />
           <Route path="/admin/clientes" element={<CrmModule module="customers" />} />
