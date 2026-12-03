@@ -1,5 +1,9 @@
 function clean(value) {
-  return value.replace(/[*_~`]/g, "").replace(/\s+/g, " ").trim();
+  return value
+    .replace(/[*_~`]/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s:：=–—-]+|[\s:：=–—-]+$/g, "")
+    .trim();
 }
 
 export function normalizeText(value) {
@@ -10,7 +14,7 @@ function label(lines, names) {
   const expression = new RegExp(`^(?:${names.join("|")})$`, "i");
   for (const line of lines) {
     const value = clean(line);
-    const separator = value.indexOf(":");
+    const separator = value.search(/[:：=]/);
     if (separator < 0) continue;
     if (expression.test(normalizeText(value.slice(0, separator)))) return clean(value.slice(separator + 1)) || null;
   }
@@ -21,14 +25,14 @@ function multilineLabel(lines, names) {
   const expression = new RegExp(`^(?:${names.join("|")})$`, "i");
   for (let index = 0; index < lines.length; index += 1) {
     const value = clean(lines[index]);
-    const separator = value.indexOf(":");
+    const separator = value.search(/[:：=]/);
     if (separator < 0 || !expression.test(normalizeText(value.slice(0, separator)))) continue;
     const values = [];
     const first = clean(value.slice(separator + 1));
     if (first) values.push(first);
     for (let next = index + 1; next < lines.length; next += 1) {
       const continuation = clean(lines[next]);
-      if (!continuation || isDivider(continuation) || continuation.includes(":")) break;
+      if (!continuation || isDivider(continuation) || /[:：=]/.test(continuation)) break;
       values.push(continuation);
     }
     return values;
@@ -37,12 +41,27 @@ function multilineLabel(lines, names) {
 }
 
 function date(value) {
-  const match = value?.match(/(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{2,4})/);
-  if (!match) return null;
-  const year = Number(match[3].length === 2 ? `20${match[3]}` : match[3]);
-  const result = new Date(Date.UTC(year, Number(match[2]) - 1, Number(match[1])));
-  if (result.getUTCFullYear() !== year || result.getUTCMonth() !== Number(match[2]) - 1 || result.getUTCDate() !== Number(match[1])) return null;
-  return `${year}-${String(Number(match[2])).padStart(2, "0")}-${String(Number(match[1])).padStart(2, "0")}`;
+  const numeric = value?.match(/(\d{1,4})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{2,4})/);
+  if (numeric) {
+    const yearFirst = numeric[1].length === 4;
+    const day = Number(yearFirst ? numeric[3] : numeric[1]);
+    const month = Number(numeric[2]);
+    const yearText = yearFirst ? numeric[1] : numeric[3];
+    const year = Number(yearText.length === 2 ? `20${yearText}` : yearText);
+    return formatDate(year, month, day);
+  }
+  const textual = normalizeText(value || "").match(/(\d{1,2})\s+(?:de\s+)?([a-z]+)(?:\s+(?:de\s+)?(\d{4}))?/);
+  if (!textual) return null;
+  const months = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  const month = months.indexOf(textual[2]) + 1;
+  if (!month || !textual[3]) return null;
+  return formatDate(Number(textual[3]), month, Number(textual[1]));
+}
+
+function formatDate(year, month, day) {
+  const result = new Date(Date.UTC(year, month - 1, day));
+  if (result.getUTCFullYear() !== year || result.getUTCMonth() !== month - 1 || result.getUTCDate() !== day) return null;
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 function times(value) {
@@ -66,43 +85,64 @@ function isDivider(line) {
 }
 
 function services(lines) {
-  const start = lines.findIndex((line) => /^(?:servicos?|produtos?|itens)(?:\s+(?:do|da)\s+(?:festa|reserva|mensagem|evento))?\s*:\s*(?:.*)?$/i.test(normalizeText(clean(line))));
-  if (start < 0) return [];
+  const serviceHeading = /^(?:servicos?|produtos?|itens|brinquedos|atracoes|locacoes?|estrutura|pedido|pacote|combo)(?:\s+(?:do|da|para)\s+(?:festa|reserva|mensagem|evento|cliente))?\s*[:：=]?\s*(.*)$/i;
+  const start = lines.findIndex((line) => serviceHeading.test(normalizeText(clean(line))));
+  const explicitStart = start >= 0;
+  const source = explicitStart ? lines.slice(start) : lines;
   const found = [];
-  for (const line of lines.slice(start + 1)) {
+  for (const [index, line] of source.entries()) {
     const normalized = normalizeText(line);
-    if (isDivider(line) || normalized.includes("valor") || normalized.includes("monteiro locacoes")) break;
+    if (explicitStart && index > 0 && /[:：=]/.test(line) && !/^\s*(?:[-•▪◦✓✔]|\d+[.)-])\s+/.test(line)) break;
+    if (isDivider(line) || /^(?:valor|total|pagamento|sinal|observa[cç][aã]o|obs|monteiro locacoes)\b/i.test(normalized)) {
+      if (explicitStart && index > 0) break;
+      continue;
+    }
     if (!line.trim()) continue;
-    const originalName = clean(line.replace(/^\s*(?:[-•]|\*\s*)+/, ""));
-    if (originalName) found.push({ original_name: originalName, normalized_name: normalizeText(originalName) });
+    const heading = explicitStart && index === 0 ? clean(line).match(serviceHeading) : null;
+    const candidate = heading?.[1] || (explicitStart || /^\s*(?:[-•▪◦✓✔]|\d+[.)-])\s+/.test(line) ? line : "");
+    const originalName = clean(candidate.replace(/^\s*(?:[-•▪◦✓✔]|\d+[.)-])\s*/, ""));
+    if (originalName && !/^(?:servicos?|produtos?|itens|brinquedos|atracoes|locacoes?|estrutura|pedido|pacote|combo)$/i.test(normalizeText(originalName))) {
+      found.push({ original_name: originalName, normalized_name: normalizeText(originalName) });
+    }
   }
-  return found;
+  return found.filter((item, index) => found.findIndex((candidate) => candidate.normalized_name === item.normalized_name) === index);
 }
 
 export function parseAppointmentMessage(originalText) {
   const lines = originalText.replace(/\r/g, "").split("\n");
   const fieldLines = lines.map(clean);
-  const documentNumber = label(fieldLines, ["cpf\\s*\\/?\\s*cnpj", "cpf", "cnpj"])?.replace(/\D/g, "") || null;
-  const phoneLines = multilineLabel(lines, ["telefone", "celular", "fone"]);
+  const documentValue = label(fieldLines, ["cpf\\s*\\/?\\s*cnpj", "cpf\\s*(?:ou|e)\\s*cnpj", "documento", "cpf", "cnpj"])
+    || originalText.match(/\b(?:cpf\s*\/?\s*cnpj|cpf|cnpj)\s*[:：=\-]?\s*([\d.\-/]+)/i)?.[1];
+  const documentNumber = documentValue?.replace(/\D/g, "") || null;
+  const phoneLines = multilineLabel(lines, ["telefone", "celular", "fone", "whatsapp", "contato"]);
   const phoneValues = phoneLines
     .map((value) => {
       const digits = value.replace(/\D/g, "");
       return [12, 13].includes(digits.length) && digits.startsWith("55") ? digits.slice(2) : digits;
     })
     .filter((value) => [10, 11].includes(value.length));
+  if (!phoneValues.length) {
+    for (const match of originalText.matchAll(/(?:\+?55\s*)?\(?\d{2}\)?[\s.-]*\d{4,5}[\s.-]*\d{4}/g)) {
+      const digits = match[0].replace(/\D/g, "");
+      const normalized = digits.startsWith("55") && [12, 13].includes(digits.length) ? digits.slice(2) : digits;
+      if ([10, 11].includes(normalized.length)) phoneValues.push(normalized);
+    }
+  }
   const phone = phoneValues[0] || null;
-  const dateValue = date(label(fieldLines, ["data"]));
-  const genericTime = times(label(fieldLines, ["hor[aá]rio(?:\\s*\\([^)]*\\))?"]));
+  const dateValue = date(label(fieldLines, ["data(?:\\s+(?:do|da)\\s+)?(?:evento|festa|loca[cç][aã]o|reserva)?", "dia(?:\\s+do\\s+evento)?"]) || originalText.match(/\b\d{1,4}\s*[./-]\s*\d{1,2}\s*[./-]\s*\d{2,4}\b/)?.[0]);
+  const genericTime = times(label(fieldLines, ["hor[aá]rio(?:\\s*\\([^)]*\\))?", "hor[aá]rios?"]));
   const startTime = times(label(fieldLines, ["hor[aá]rio\\s*(?:de\\s*)?in[ií]cio", "in[ií]cio"])) .start || genericTime.start;
   const endTime = times(label(fieldLines, ["hor[aá]rio\\s*(?:de\\s*)?(?:t[eé]rmino|final|fim)", "t[eé]rmino", "final", "fim"])) .start || genericTime.end;
   const deliveryTime = times(label(fieldLines, ["hor[aá]rio\\s*(?:de\\s*)?entrega", "entrega"])).start;
   const pickupTime = times(label(fieldLines, ["hor[aá]rio\\s*(?:de\\s*)?retirada", "retirada"])).start;
-  const address = multilineLabel(lines, ["endere[cç]o"]).join(" ") || null;
+  const address = multilineLabel(lines, ["endere[cç]o", "endere[cç]o\\s+(?:do|da)\\s+(?:evento|festa|entrega)", "localiza[cç][aã]o"]).join(" ")
+    || label(fieldLines, ["endere[cç]o", "endere[cç]o\\s+(?:do|da)\\s+(?:evento|festa|entrega)", "localiza[cç][aã]o"])
+    || null;
   const result = {
-    client: { name: label(fieldLines, ["nome"]), document_number: documentNumber, phone, phone_numbers: [...new Set(phoneValues)] },
-    event: { date: dateValue, address, venue_type: label(fieldLines, ["local(?:\\s*\\([^)]*\\))?"]), start_time: startTime, end_time: endTime, delivery_time: deliveryTime, pickup_time: pickupTime },
+    client: { name: label(fieldLines, ["nome(?:\\s+(?:do|da)\\s+)?(?:cliente|contratante)?", "cliente", "contratante", "respons[aá]vel"]), document_number: documentNumber, phone, phone_numbers: [...new Set(phoneValues)] },
+    event: { date: dateValue, address, venue_type: label(fieldLines, ["local(?:\\s*\\([^)]*\\))?", "tipo\\s+de\\s+local", "espa[cç]o"]), start_time: startTime, end_time: endTime, delivery_time: deliveryTime, pickup_time: pickupTime },
     services: services(lines),
-    total_amount: amount(label(fieldLines, ["valor(?:\\s+total)?"])),
+    total_amount: amount(label(fieldLines, ["valor(?:\\s+(?:total|do\\s+evento|da\\s+loca[cç][aã]o))?", "total(?:\\s+(?:geral|da\\s+reserva))?", "or[cç]amento"])),
     issues: [],
   };
   if (!result.client.name) result.issues.push({ field: "cliente.nome", message: "Nome do cliente não encontrado." });
