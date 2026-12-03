@@ -72,6 +72,13 @@ function times(value) {
   return { start: values[0] || null, end: values[1] || null };
 }
 
+function timeBefore(time, minutes) {
+  if (!time) return null;
+  const [hours, mins] = time.split(":").map(Number);
+  const totalMinutes = (hours * 60 + mins - minutes + 24 * 60) % (24 * 60);
+  return `${String(Math.floor(totalMinutes / 60)).padStart(2, "0")}:${String(totalMinutes % 60).padStart(2, "0")}`;
+}
+
 function amount(value) {
   const match = value?.match(/(?:R\$\s*)?([\d.]+(?:,\d{1,2})?|\d+(?:\.\d{1,2})?)/i);
   if (!match) return null;
@@ -133,7 +140,8 @@ export function parseAppointmentMessage(originalText) {
   const genericTime = times(label(fieldLines, ["hor[aá]rio(?:\\s*\\([^)]*\\))?", "hor[aá]rios?"]));
   const startTime = times(label(fieldLines, ["hor[aá]rio\\s*(?:de\\s*)?in[ií]cio", "in[ií]cio"])) .start || genericTime.start;
   const endTime = times(label(fieldLines, ["hor[aá]rio\\s*(?:de\\s*)?(?:t[eé]rmino|final|fim)", "t[eé]rmino", "final", "fim"])) .start || genericTime.end;
-  const deliveryTime = times(label(fieldLines, ["hor[aá]rio\\s*(?:de\\s*)?entrega", "entrega"])).start;
+  const statedDeliveryTime = times(label(fieldLines, ["hor[aá]rio\\s*(?:de\\s*)?entrega", "entrega"])).start;
+  const deliveryTime = statedDeliveryTime || timeBefore(startTime, 120);
   const pickupTime = times(label(fieldLines, ["hor[aá]rio\\s*(?:de\\s*)?retirada", "retirada"])).start;
   const address = multilineLabel(lines, ["endere[cç]o", "endere[cç]o\\s+(?:do|da)\\s+(?:evento|festa|entrega)", "localiza[cç][aã]o"]).join(" ")
     || label(fieldLines, ["endere[cç]o", "endere[cç]o\\s+(?:do|da)\\s+(?:evento|festa|entrega)", "localiza[cç][aã]o"])
