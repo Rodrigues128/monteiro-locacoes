@@ -373,17 +373,25 @@ export default function Reservations() {
     setNotice("");
     try {
       const nextValue = !reservation[field];
+      const updates =
+        field === "picked_up" && nextValue
+          ? { [field]: nextValue, delivered: true }
+          : { [field]: nextValue };
       const { error } = await supabase
         .from("appointments")
-        .update({ [field]: nextValue })
+        .update(updates)
         .eq("id", reservation.id);
       if (error) throw error;
       setReservations((current) =>
         current.map((item) =>
-          item.id === reservation.id ? { ...item, [field]: nextValue } : item,
+          item.id === reservation.id ? { ...item, ...updates } : item,
         ),
       );
-      setNotice(`${label}: ${nextValue ? "sim" : "não"}.`);
+      setNotice(
+        field === "picked_up" && nextValue
+          ? "Retirada registrada; entrega também marcada."
+          : `${label}: ${nextValue ? "sim" : "não"}.`,
+      );
     } catch (error) {
       setNotice(`Não foi possível atualizar ${label.toLocaleLowerCase("pt-BR")}: ${error.message}`);
     } finally {
