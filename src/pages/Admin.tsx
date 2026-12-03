@@ -417,6 +417,7 @@ function ProductForm(
           .filter(Boolean),
       };
       delete payload.id;
+      delete payload.age;
       delete payload.image;
       delete payload.imagePath;
       const query = product
