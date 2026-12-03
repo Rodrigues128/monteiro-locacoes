@@ -4,26 +4,26 @@ import WhatsAppIcon from "@/components/WhatsAppIcon";
 
 export default function Hero() {
   return (
-    <section id="inicio" className="relative overflow-hidden bg-[#050505] pt-28 text-white">
+    <section id="inicio" className="relative overflow-hidden bg-white pt-28 text-gray-900">
       <div className="absolute right-[-10%] top-20 h-[400px] w-[400px] rounded-full bg-[#00BFFF]/20 blur-3xl" />
       <div className="relative mx-auto grid max-w-7xl items-center gap-10 px-5 pb-20 lg:grid-cols-2 lg:px-8">
         <div>
           <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-[#00BFFF]/30 bg-[#00BFFF]/10 px-4 py-2 text-sm font-bold text-[#00BFFF]">
             <ShieldCheck size={16} /> Diversão com segurança
           </div>
-          <h1 className="text-5xl font-black leading-[.95] tracking-[-.04em] text-white sm:text-6xl lg:text-7xl">
+          <h1 className="text-5xl font-black leading-[.95] tracking-[-.04em] text-gray-900 sm:text-6xl lg:text-7xl">
             Sua festa em
             <br />
             <span className="text-[#00BFFF]">outra dimensão.</span>
           </h1>
-          <p className="mt-6 max-w-lg text-lg leading-relaxed text-gray-300">
+          <p className="mt-6 max-w-lg text-lg leading-relaxed text-gray-600">
             Brinquedos, doces, decoração e estrutura com entrega, montagem e
             cuidado do início ao fim.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <a
               href="#atracoes"
-              className="inline-flex items-center gap-2 rounded-full bg-[#00BFFF] px-7 py-4 font-bold text-gray-950 transition hover:brightness-110"
+              className="inline-flex items-center gap-2 rounded-full bg-[#00BFFF] px-7 py-4 font-bold text-white transition hover:brightness-110"
             >
               Ver atrações <ArrowDownRight size={18} />
             </a>
