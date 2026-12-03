@@ -10,6 +10,7 @@ import {
   FileText,
   LoaderCircle,
   PackagePlus,
+  Pencil,
   Plus,
   ReceiptText,
   Search,
@@ -404,6 +405,7 @@ function CustomersModule() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [query, setQuery] = useState("");
   const [openForm, setOpenForm] = useState(false);
+  const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
 
@@ -444,21 +446,28 @@ function CustomersModule() {
     const form = event.currentTarget;
     const data = new FormData(form);
     try {
-      const { error } = await supabase!
-        .from("customers")
-        .insert({
-          name: String(data.get("name") || "").trim(),
-          document_number:
-            String(data.get("document_number") || "").replace(/\D/g, "") ||
-            null,
-          phone: String(data.get("phone") || "").replace(/\D/g, "") || null,
-        });
+      const customerData = {
+        name: String(data.get("name") || "").trim(),
+        document_number:
+          String(data.get("document_number") || "").replace(/\D/g, "") ||
+          null,
+        phone: String(data.get("phone") || "").replace(/\D/g, "") || null,
+      };
+      const { error } = editingCustomer
+        ? await supabase!
+            .from("customers")
+            .update(customerData)
+            .eq("id", editingCustomer.id)
+        : await supabase!.from("customers").insert(customerData);
       if (error) throw error;
       form.reset();
       setOpenForm(false);
+      setEditingCustomer(null);
       setNotice({
         tone: "success",
-        message: "Cliente cadastrado com sucesso.",
+        message: editingCustomer
+          ? "Cadastro do cliente atualizado com sucesso."
+          : "Cliente cadastrado com sucesso.",
       });
       await load();
     } catch (error) {
@@ -477,7 +486,15 @@ function CustomersModule() {
         module="customers"
         action={
           <button
-            onClick={() => setOpenForm((value) => !value)}
+            onClick={() => {
+              if (openForm) {
+                setOpenForm(false);
+                setEditingCustomer(null);
+              } else {
+                setEditingCustomer(null);
+                setOpenForm(true);
+              }
+            }}
             className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-5 py-3 text-sm font-bold text-white"
           >
             {openForm ? <X size={17} /> : <Plus size={17} />}
@@ -488,28 +505,38 @@ function CustomersModule() {
       <NoticeBanner notice={notice} />
       {openForm && (
         <Panel className="mt-6">
-          <form onSubmit={save} className="grid gap-4 md:grid-cols-3">
+          <form
+            key={editingCustomer?.id || "new-customer"}
+            onSubmit={save}
+            className="grid gap-4 md:grid-cols-3"
+          >
             <TextInput
               label="Nome do cliente"
               name="name"
               required
+              defaultValue={editingCustomer?.name || ""}
               placeholder="Nome completo"
             />
             <TextInput
               label="CPF/CNPJ"
               name="document_number"
               inputMode="numeric"
+              defaultValue={editingCustomer?.document_number || ""}
               placeholder="Somente números"
             />
             <TextInput
               label="Telefone"
               name="phone"
               inputMode="tel"
+              defaultValue={editingCustomer?.phone || ""}
               placeholder="(67) 99999-9999"
             />
             <div className="md:col-span-3">
-              <FormActions pending={pending} onCancel={() => setOpenForm(false)}>
-                Salvar cliente
+              <FormActions pending={pending} onCancel={() => {
+                setOpenForm(false);
+                setEditingCustomer(null);
+              }}>
+                {editingCustomer ? "Salvar alterações" : "Salvar cliente"}
               </FormActions>
             </div>
           </form>
@@ -537,6 +564,7 @@ function CustomersModule() {
                   <th className="px-3 py-3">Telefone</th>
                   <th className="px-3 py-3">CPF/CNPJ</th>
                   <th className="px-3 py-3">Cadastro</th>
+                  <th className="px-3 py-3 text-right">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -551,6 +579,18 @@ function CustomersModule() {
                     </td>
                     <td className="px-3 py-4 text-slate-500">
                       {formatDate(customer.created_at)}
+                    </td>
+                    <td className="px-3 py-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingCustomer(customer);
+                          setOpenForm(true);
+                        }}
+                        className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-50"
+                      >
+                        <Pencil size={14} /> Editar
+                      </button>
                     </td>
                   </tr>
                 ))}

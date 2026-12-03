@@ -407,8 +407,14 @@ function ProductForm(
         imagePath = uploaded;
       }
       const payload = {
-        ...form,
+        name: form.name.trim(),
+        category: form.category.trim(),
         recommended_age: form.recommended_age.trim(),
+        size: form.size.trim(),
+        allows_water: form.allows_water,
+        capacity: form.capacity.trim(),
+        description: form.description.trim(),
+        active: form.active,
         image_path: imagePath,
         price: form.price === "" ? null : Number(form.price),
         features: form.features
@@ -416,10 +422,6 @@ function ProductForm(
           .map((feature) => feature.trim())
           .filter(Boolean),
       };
-      delete payload.id;
-      delete payload.age;
-      delete payload.image;
-      delete payload.imagePath;
       const query = product
         ? supabase.from("products").update(payload).eq("id", product.id)
         : supabase.from("products").insert(payload);
