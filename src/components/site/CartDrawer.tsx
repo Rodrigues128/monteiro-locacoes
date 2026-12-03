@@ -2,6 +2,11 @@ import { Calendar, Clock3, Minus, Plus, ShoppingBag, Trash2, X } from "lucide-re
 import { useEffect, useRef, useState } from "react";
 import WhatsAppIcon from "@/components/WhatsAppIcon";
 
+const currency = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
+
 function getTodayIso() {
   const now = new Date();
   const month = String(now.getMonth() + 1).padStart(2, "0");
@@ -80,8 +85,11 @@ export default function CartDrawer(
   const [dateError, setDateError] = useState("");
   const [timeInput, setTimeInput] = useState(time);
   const [timeError, setTimeError] = useState("");
+  const hasUnpricedItems = items.some((item) => item.price === null);
+  const hasPricedItems = items.some((item) => item.price !== null);
   const total = items.reduce(
-    (sum, item) => sum + (item.price || 0) * (item.quantity || 1),
+    (sum, item) =>
+      sum + (item.price === null ? 0 : item.price * (item.quantity || 1)),
     0,
   );
   const today = getTodayIso();
@@ -186,10 +194,11 @@ export default function CartDrawer(
     const list = items
       .map((item) => `• ${item.quantity || 1}x ${item.name}`)
       .join("\n");
-    const hasCustomPrice = items.some((item) => item.price === null);
-    const estimate = hasCustomPrice
-      ? `Valor parcial dos itens com preço: R$ ${total},00. Os demais valores serão confirmados no atendimento.`
-      : `Valor estimado: R$ ${total},00`;
+    const estimate = hasUnpricedItems
+      ? hasPricedItems
+        ? `Valor parcial dos itens com preço: ${currency.format(total)}. Os demais valores serão confirmados no atendimento.`
+        : "Os valores dos itens serão confirmados no atendimento."
+      : `Valor estimado: ${currency.format(total)}`;
     const schedule = selectedDate
       ? `${selectedDate}${timeInput ? ` às ${timeInput}` : ""}`
       : "uma data e horário a combinar";
@@ -277,7 +286,7 @@ export default function CartDrawer(
                   <p className="text-sm text-gray-400">
                     {item.price === null
                       ? "Valor sob consulta"
-                      : `R$ ${item.price * (item.quantity || 1)},00`}
+                      : currency.format(item.price * (item.quantity || 1))}
                   </p>
                 </div>
                 <button
@@ -356,9 +365,11 @@ export default function CartDrawer(
         <div className="mt-4 flex justify-between text-lg font-black text-gray-900">
           <span>Valor estimado</span>
           <span>
-            {items.some((item) => item.price === null)
-              ? `A partir de R$ ${total},00`
-              : `R$ ${total},00`}
+            {hasUnpricedItems
+              ? hasPricedItems
+                ? `A partir de ${currency.format(total)}`
+                : "Valores sob consulta"
+              : currency.format(total)}
           </span>
         </div>
         <p className="mt-1 text-xs text-gray-400">

@@ -6,32 +6,26 @@ const GOOGLE_PROFILE =
 const reviews = [
   {
     name: "Delícias da Irene",
-    time: "2 dias atrás",
     text: "Excelente atendimento, mesas e cadeiras super conservadas!",
   },
   {
     name: "Ketlyn Dayane",
-    time: "6 dias atrás",
     text: "Precisei alugar um pula-pula e uma piscina de bolinhas de última hora, e fui muito bem atendida. O atendimento foi rápido, atencioso e conseguiram fazer a entrega no mesmo dia. Deu tudo certo e fiquei muito satisfeita. Recomendo!",
   },
   {
     name: "Samira Caminha",
-    time: "Avaliação recente",
     text: "Cordialidade no atendimento e pontualidade na entrega. Utilizei o serviço de locação de brinquedos, são produtos em bom estado de apresentação. Recomendo a empresa.",
   },
   {
     name: "Telma Candida",
-    time: "2 semanas atrás",
     text: "Super pontuais, já indiquei para a família e respeita o cliente.",
   },
   {
     name: "Valéria Nascimento",
-    time: "3 semanas atrás",
     text: "Muito organizados e prestativos, pontuais e atenciosos. Muito obrigada pelo trabalho.",
   },
   {
     name: "Silvio José De Campos Filho",
-    time: "Editado há um mês",
     text: "Gostei da atenção, agilidade, produto e do cuidado com o nosso piso. Com certeza alugarei de novo.",
   },
 ];
@@ -58,7 +52,7 @@ export default function Testimonials() {
           target="_blank"
           rel="noreferrer"
           className="group mx-auto mb-10 flex max-w-2xl flex-col items-center justify-between gap-5 rounded-2xl border border-gray-100 bg-white px-6 py-5 text-center shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:flex-row sm:text-left"
-          aria-label="Ver as 196 avaliações da Monteiro Locações no Google"
+          aria-label="Ver as avaliações da Monteiro Locações no Google"
         >
           <div className="flex items-center gap-4">
             <img
@@ -88,7 +82,7 @@ export default function Testimonials() {
                 ))}
               </div>
               <p className="mt-1 text-sm font-bold text-gray-500">
-                196 avaliações no Google
+                Avaliações no Google
               </p>
             </div>
           </div>
@@ -154,7 +148,6 @@ export default function Testimonials() {
                 <p className="text-lg font-black text-slate-950">
                   {review.name}
                 </p>
-                <p className="mt-1 text-base text-gray-400">{review.time}</p>
               </div>
             </article>
           ))}

@@ -3,6 +3,17 @@ import { fallbackGallery, fallbackProducts } from "@/data/catalogFallback";
 
 /** @typedef {{ id: string, name: string, category: string, age: string, size: string, wet: boolean, capacity: string, price: number | null, image: string, fallbackImage: string, imagePath: string | null, description: string, features: string[], active: boolean }} Product */
 
+/** @param {string} value */
+export function hasProductDetails(value) {
+  const normalized = value?.trim().toLocaleLowerCase("pt-BR");
+  return Boolean(
+    normalized &&
+      !["consultar", "sob consulta", "livre", "não informado", "n/a"].includes(
+        normalized,
+      ),
+  );
+}
+
 const realImages = new Set([
   "toboga-real.jpeg",
   "pula-pula-real.jpeg",
@@ -90,10 +101,10 @@ export function mapProduct(product) {
     id: String(product.id),
     name: String(product.name),
     category: String(product.category),
-    age: String(product.recommended_age || "Livre"),
-    size: String(product.size || "Consultar"),
+    age: String(product.recommended_age || ""),
+    size: String(product.size || ""),
     wet: Boolean(product.allows_water),
-    capacity: String(product.capacity || "Consultar"),
+    capacity: String(product.capacity || ""),
     price: product.price === null ? null : Number(product.price),
     image: getImageUrl(
       /** @type {string | null} */ (product.image_path || null),

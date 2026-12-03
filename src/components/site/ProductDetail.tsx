@@ -1,5 +1,6 @@
 import { Check, Ruler, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { hasProductDetails } from "@/lib/catalog";
 
 /** @typedef {import("@/lib/catalog").Product} Product */
 /** @typedef {{ product: Product | null, onClose: () => void, onAdd: (product: Product) => void }} ProductDetailProps */
@@ -35,6 +36,10 @@ export default function ProductDetail(
   }, [product, onClose]);
 
   if (!product) return null;
+  const hasSpecifications =
+    [product.size, product.age, product.capacity].some(hasProductDetails) ||
+    product.wet;
+  if (!hasSpecifications) return null;
 
   const needed = getDimensions(product.size);
   const hasMeasurements = Number(width) > 0 && Number(length) > 0;
@@ -80,64 +85,83 @@ export default function ProductDetail(
           </button>
         </div>
 
-        <p className="mt-4 leading-relaxed text-gray-500">
-          {product.description}
-        </p>
+        {product.description && (
+          <p className="mt-4 leading-relaxed text-gray-500">
+            {product.description}
+          </p>
+        )}
 
-        <div className="my-6 grid grid-cols-3 gap-3 font-mono text-xs">
-          <div className="rounded-xl bg-gray-50 p-4">
-            <span className="text-gray-400">ESPAÇO</span>
-            <br />
-            <span className="font-bold text-gray-700">{product.size}</span>
+        {hasSpecifications && (
+          <div className="my-6 grid grid-cols-2 gap-3 font-mono text-xs sm:grid-cols-3">
+            {hasProductDetails(product.size) && (
+              <div className="rounded-xl bg-gray-50 p-4">
+                <span className="text-gray-400">ESPAÇO</span>
+                <br />
+                <span className="font-bold text-gray-700">{product.size}</span>
+              </div>
+            )}
+            {hasProductDetails(product.age) && (
+              <div className="rounded-xl bg-gray-50 p-4">
+                <span className="text-gray-400">IDADE</span>
+                <br />
+                <span className="font-bold text-gray-700">{product.age}</span>
+              </div>
+            )}
+            {hasProductDetails(product.capacity) && (
+              <div className="rounded-xl bg-gray-50 p-4">
+                <span className="text-gray-400">CAPACIDADE</span>
+                <br />
+                <span className="font-bold text-gray-700">{product.capacity}</span>
+              </div>
+            )}
+            {product.wet && (
+              <div className="rounded-xl bg-gray-50 p-4">
+                <span className="text-gray-400">USO COM ÁGUA</span>
+                <br />
+                <span className="font-bold text-gray-700">Permitido</span>
+              </div>
+            )}
           </div>
-          <div className="rounded-xl bg-gray-50 p-4">
-            <span className="text-gray-400">IDADE</span>
-            <br />
-            <span className="font-bold text-gray-700">{product.age}</span>
-          </div>
-          <div className="rounded-xl bg-gray-50 p-4">
-            <span className="text-gray-400">CAPAC.</span>
-            <br />
-            <span className="font-bold text-gray-700">{product.capacity}</span>
-          </div>
-        </div>
+        )}
 
-        <fieldset>
-          <legend className="text-sm font-bold text-gray-700">
-            <Ruler className="mr-2 inline" size={16} />
-            Qual é o espaço disponível?
-          </legend>
-          <div className="mt-3 grid grid-cols-2 gap-3">
-            <label className="text-xs font-bold text-gray-500">
-              Largura (m)
-              <input
-                value={width}
-                onChange={(
-                  /** @type {import("react").ChangeEvent<HTMLInputElement>} */ event,
-                ) => setWidth(event.target.value)}
-                type="number"
-                min="0"
-                step="0.1"
-                placeholder="Ex: 5"
-                className="mt-1.5 w-full rounded-full border border-gray-200 bg-gray-50 px-5 py-3 text-base font-normal text-gray-900 outline-none focus:border-[#00BFFF]"
-              />
-            </label>
-            <label className="text-xs font-bold text-gray-500">
-              Comprimento (m)
-              <input
-                value={length}
-                onChange={(
-                  /** @type {import("react").ChangeEvent<HTMLInputElement>} */ event,
-                ) => setLength(event.target.value)}
-                type="number"
-                min="0"
-                step="0.1"
-                placeholder="Ex: 8"
-                className="mt-1.5 w-full rounded-full border border-gray-200 bg-gray-50 px-5 py-3 text-base font-normal text-gray-900 outline-none focus:border-[#00BFFF]"
-              />
-            </label>
-          </div>
-        </fieldset>
+        {needed && (
+          <fieldset>
+            <legend className="text-sm font-bold text-gray-700">
+              <Ruler className="mr-2 inline" size={16} />
+              Qual é o espaço disponível?
+            </legend>
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <label className="text-xs font-bold text-gray-500">
+                Largura (m)
+                <input
+                  value={width}
+                  onChange={(
+                    /** @type {import("react").ChangeEvent<HTMLInputElement>} */ event,
+                  ) => setWidth(event.target.value)}
+                  type="number"
+                  min="0"
+                  step="0.1"
+                  placeholder="Ex: 5"
+                  className="mt-1.5 w-full rounded-full border border-gray-200 bg-gray-50 px-5 py-3 text-base font-normal text-gray-900 outline-none focus:border-[#00BFFF]"
+                />
+              </label>
+              <label className="text-xs font-bold text-gray-500">
+                Comprimento (m)
+                <input
+                  value={length}
+                  onChange={(
+                    /** @type {import("react").ChangeEvent<HTMLInputElement>} */ event,
+                  ) => setLength(event.target.value)}
+                  type="number"
+                  min="0"
+                  step="0.1"
+                  placeholder="Ex: 8"
+                  className="mt-1.5 w-full rounded-full border border-gray-200 bg-gray-50 px-5 py-3 text-base font-normal text-gray-900 outline-none focus:border-[#00BFFF]"
+                />
+              </label>
+            </div>
+          </fieldset>
+        )}
 
         {hasMeasurements && (
           <p
