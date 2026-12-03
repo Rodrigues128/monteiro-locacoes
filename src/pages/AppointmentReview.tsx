@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   CalendarCheck2,
   ClipboardList,
+  ExternalLink,
   LoaderCircle,
   Save,
   Sparkles,
@@ -29,6 +30,8 @@ type FieldProps = {
   onChange: (value: string) => void;
   type?: string;
   min?: number;
+  inputMode?: "text" | "numeric" | "tel" | "decimal";
+  onBlur?: () => void;
 };
 
 type ConfirmationModalProps = {
@@ -47,6 +50,108 @@ function formatMoney(value?: number | null) {
     style: "currency",
     currency: "BRL",
   }).format(value || 0);
+}
+
+function formatName(value?: string) {
+  return (value || "")
+    .trim()
+    .toLocaleLowerCase("pt-BR")
+    .replace(/(^|\s|[-'])\p{L}/gu, (letter) => letter.toLocaleUpperCase("pt-BR"));
+}
+
+function formatDocument(value?: string) {
+  const digits = (value || "").replace(/\D/g, "").slice(0, 14);
+  if (digits.length <= 11) {
+    return digits
+      .replace(/^(\d{3})(\d)/, "$1.$2")
+      .replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3")
+      .replace(/(\d{3})(\d{1,2})$/, "$1-$2");
+  }
+  return digits
+    .replace(/^(\d{2})(\d)/, "$1.$2")
+    .replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3")
+    .replace(/\.(\d{3})(\d)/, ".$1/$2")
+    .replace(/(\d{4})(\d{1,2})$/, "$1-$2");
+}
+
+function formatPhone(value?: string) {
+  let digits = (value || "").replace(/\D/g, "");
+  if ((digits.length === 12 || digits.length === 13) && digits.startsWith("55")) {
+    digits = digits.slice(2);
+  }
+  digits = digits.slice(0, 11);
+  if (digits.length <= 2) return digits;
+  const ddd = digits.slice(0, 2);
+  const local = digits.slice(2);
+  if (local.length <= 4) return `${ddd} ${local}`;
+  const split = digits.length >= 11 ? 7 : 6;
+  return `${ddd} ${local.slice(0, split - 2)}-${local.slice(split - 2)}`;
+}
+
+/** @param {AppointmentDraft | undefined} draft @returns {AppointmentDraft} */
+function formatReviewDraft(draft) {
+  if (!draft) return {};
+  return {
+    ...draft,
+    client: draft.client
+      ? {
+          ...draft.client,
+          name: draft.client.name ? formatName(draft.client.name) : draft.client.name,
+          document_number: draft.client.document_number
+            ? formatDocument(draft.client.document_number)
+            : draft.client.document_number,
+          phone: draft.client.phone ? formatPhone(draft.client.phone) : draft.client.phone,
+          phone_numbers: draft.client.phone_numbers?.map(formatPhone),
+        }
+      : draft.client,
+  };
+}
+
+function formatAmountInput(value?: number | null) {
+  return formatMoney(value);
+}
+
+function parseAmount(value: string) {
+  const normalized = value.replace(/[^\d,.-]/g, "");
+  if (!normalized) return null;
+  const comma = normalized.lastIndexOf(",");
+  const parsed = comma >= 0
+    ? Number(`${normalized.slice(0, comma).replace(/[.]/g, "")}.${normalized.slice(comma + 1)}`)
+    : Number(normalized.replace(/,/g, ""));
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function CurrencyField({ value, onChange }: { value?: number | null; onChange: (value: string) => void }) {
+  const [text, setText] = useState(formatAmountInput(value));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setText(formatAmountInput(value));
+  }, [focused, value]);
+
+  return (
+    <label className="block text-sm font-bold text-slate-700">
+      Valor total
+      <input
+        type="text"
+        inputMode="decimal"
+        value={text}
+        onFocus={() => {
+          setFocused(true);
+          setText(value == null ? "" : value.toFixed(2).replace(".", ","));
+        }}
+        onChange={(event) => {
+          setText(event.target.value);
+          onChange(String(parseAmount(event.target.value) ?? ""));
+        }}
+        onBlur={() => {
+          setFocused(false);
+          onChange(String(parseAmount(text) ?? ""));
+        }}
+        className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-medium outline-none transition focus:border-[#00BFFF] focus:bg-white"
+      />
+    </label>
+  );
 }
 
 function ConfirmationModal({
@@ -161,15 +266,17 @@ function ConfirmationModal({
   );
 }
 
-function Field({ label, value, onChange, type = "text", min }: FieldProps) {
+function Field({ label, value, onChange, type = "text", min, inputMode, onBlur }: FieldProps) {
   return (
     <label className="block text-sm font-bold text-slate-700">
       {label}
       <input
         type={type}
         min={min}
+        inputMode={inputMode}
         value={value ?? ""}
         onChange={(event) => onChange(event.target.value)}
+        onBlur={onBlur}
         className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-medium outline-none transition focus:border-[#00BFFF] focus:bg-white"
       />
     </label>
@@ -203,7 +310,7 @@ function MessageList(
               >
                 <div className="flex items-center justify-between gap-3">
                   <p className="truncate font-black">
-                    {data.client?.name || "Cliente não identificado"}
+                    {formatName(data.client?.name) || "Cliente não identificado"}
                   </p>
                   <span
                     className={`rounded-full px-2 py-1 text-[10px] font-black ${ready ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}
@@ -242,7 +349,7 @@ function Editor(
   },
 ) {
   const [draft, setDraft] = useState(
-    /** @type {AppointmentDraft} */ message.extracted_data || {},
+    /** @type {AppointmentDraft} */ formatReviewDraft(message.extracted_data),
   );
   const [items, setItems] = useState(
     /** @type {MessageItem[]} */ message.appointment_message_items || [],
@@ -253,7 +360,7 @@ function Editor(
   const [confirming, setConfirming] = useState(false);
 
   useEffect(() => {
-    setDraft(message.extracted_data || {});
+    setDraft(formatReviewDraft(message.extracted_data));
     setItems(message.appointment_message_items || []);
     setProductToAdd("");
     setNotice("");
@@ -435,24 +542,23 @@ function Editor(
           label="Nome do cliente"
           value={draft.client?.name}
           onChange={(value) => change("client", "name", value)}
+          onBlur={() => change("client", "name", formatName(draft.client?.name))}
         />
         <Field
           label="CPF/CNPJ"
-          value={draft.client?.document_number}
-          onChange={(value) =>
-            change("client", "document_number", value.replace(/\D/g, ""))
-          }
+          value={formatDocument(draft.client?.document_number)}
+          inputMode="numeric"
+          onChange={(value) => change("client", "document_number", formatDocument(value))}
         />
         <Field
           label="Telefone"
-          value={draft.client?.phone}
-          onChange={(value) =>
-            change("client", "phone", value.replace(/\D/g, ""))
-          }
+          value={formatPhone(draft.client?.phone)}
+          inputMode="tel"
+          onChange={(value) => change("client", "phone", formatPhone(value))}
         />
         {(draft.client?.phone_numbers?.length || 0) > 1 && (
           <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold leading-relaxed text-amber-800 sm:col-span-2">
-            A mensagem contém mais de um telefone: {draft.client.phone_numbers.join(" · ")}. Confira o telefone principal no campo acima antes de confirmar.
+            A mensagem contém mais de um telefone: {draft.client.phone_numbers.map(formatPhone).join(" · ")}. Confira o telefone principal no campo acima antes de confirmar.
           </p>
         )}
         <Field
@@ -485,20 +591,29 @@ function Editor(
           value={draft.event?.pickup_time}
           onChange={(value) => change("event", "pickup_time", value)}
         />
-        <Field
-          label="Endereço"
-          value={draft.event?.address}
-          onChange={(value) => change("event", "address", value)}
-        />
+        <div>
+          <Field
+            label="Endereço"
+            value={draft.event?.address}
+            onChange={(value) => change("event", "address", value)}
+          />
+          {draft.event?.address?.trim() && (
+            <a
+              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${draft.event.address} ${draft.event.venue_type || ""}`.trim())}`}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-[#008fc0] hover:underline"
+            >
+              <ExternalLink size={13} /> Localizar no Google Maps
+            </a>
+          )}
+        </div>
         <Field
           label="Local do evento"
           value={draft.event?.venue_type}
           onChange={(value) => change("event", "venue_type", value)}
         />
-        <Field
-          label="Valor total"
-          type="number"
-          min={0}
+        <CurrencyField
           value={draft.total_amount}
           onChange={(value) =>
             setDraft((current) => ({
