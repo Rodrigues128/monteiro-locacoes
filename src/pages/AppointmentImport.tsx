@@ -16,34 +16,38 @@ import { adminSupabase as supabase } from "@/lib/adminApi";
 import AdminWorkspace from "@/components/admin/AdminWorkspace";
 import { Link } from "react-router-dom";
 
-const example = `🎡 DADOS PARA AGENDAMENTO 🎡
+const example = `🎡 *_DADOS PARA AGENDAMENTO_* 🎡
 
-*NOME:* Kamila
-*CPF / CNPJ:* 01821959108
-*TELEFONE:* 67 9248-6564
-*DATA:* 08/08/2026
-*ENDEREÇO:* Rua Ariramba, 215
-*LOCAL (espaço, casa, etc..):* Escola
-*HORÁRIO (Início – término):* 12h
+NOME: Cliente de exemplo
+CPF / CNPJ : 000.000.000-00
+TELEFONE: 67 90000-0000
+DATA: 08/12/2026
+ENDEREÇO: Rua de exemplo, 100
+LOCAL (espaço, casa, etc..): Salão de festas
+HORÁRIO ENTREGA: 8h
+HORÁRIO INICIO: 10h
+HORÁRIO TERMINO: 17h
+HORÁRIO RETIRADA: 18h
 
-───────────────
+━━━━━━━━━━━━━━━
 
-*SERVIÇO:*
-* Pula pula G
-* Monitor - 4h
+SERVIÇO:
+• Pula-pula exemplo
+• Monitor exemplo
 
-*VALOR: R$ 250,00*`;
+VALOR: R$ 250,00
+━━━━━━━━━━━━━━━
+🎡 MONTEIRO LOCAÇÕES 🎡`;
 
 function Summary({ result }) {
   const data = [
     ["Cliente", result.client.name],
     ["Telefone", result.client.phone],
     ["Data", result.event.date],
-    [
-      "Horário",
-      result.event.start_time &&
-        `${result.event.start_time}${result.event.end_time ? ` às ${result.event.end_time}` : ""}`,
-    ],
+    ["Horário de entrega", result.event.delivery_time],
+    ["Início do evento", result.event.start_time],
+    ["Término do evento", result.event.end_time],
+    ["Horário de retirada", result.event.pickup_time],
     ["Endereço", result.event.address],
     ["Local", result.event.venue_type],
     [

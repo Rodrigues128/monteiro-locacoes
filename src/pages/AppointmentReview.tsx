@@ -17,8 +17,8 @@ import { Link } from "react-router-dom";
 
 /** @typedef {{ id: string, name: string, active: boolean }} Product */
 /** @typedef {{ product_id: string, normalized_alias: string }} ProductAlias */
-/** @typedef {{ name?: string, document_number?: string, phone?: string }} ClientData */
-/** @typedef {{ date?: string, start_time?: string, end_time?: string, address?: string, venue_type?: string }} EventData */
+/** @typedef {{ name?: string, document_number?: string, phone?: string, phone_numbers?: string[] }} ClientData */
+/** @typedef {{ date?: string, start_time?: string, end_time?: string, delivery_time?: string, pickup_time?: string, address?: string, venue_type?: string }} EventData */
 /** @typedef {{ client?: ClientData, event?: EventData, total_amount?: number | null }} AppointmentDraft */
 /** @typedef {{ id: string, original_name: string, product_id: string | null, match_type: string, confidence: number | null, needs_review: boolean, quantity?: number }} MessageItem */
 /** @typedef {{ id: string, status: string, original_text: string, extracted_data: AppointmentDraft, appointment_message_items: MessageItem[] }} AppointmentMessage */
@@ -450,6 +450,11 @@ function Editor(
             change("client", "phone", value.replace(/\D/g, ""))
           }
         />
+        {(draft.client?.phone_numbers?.length || 0) > 1 && (
+          <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold leading-relaxed text-amber-800 sm:col-span-2">
+            A mensagem contém mais de um telefone: {draft.client.phone_numbers.join(" · ")}. Confira o telefone principal no campo acima antes de confirmar.
+          </p>
+        )}
         <Field
           label="Data do evento"
           type="date"
@@ -457,16 +462,28 @@ function Editor(
           onChange={(value) => change("event", "date", value)}
         />
         <Field
-          label="Horário inicial"
+          label="Horário de entrega"
+          type="time"
+          value={draft.event?.delivery_time}
+          onChange={(value) => change("event", "delivery_time", value)}
+        />
+        <Field
+          label="Início do evento"
           type="time"
           value={draft.event?.start_time}
           onChange={(value) => change("event", "start_time", value)}
         />
         <Field
-          label="Horário final"
+          label="Término do evento"
           type="time"
           value={draft.event?.end_time}
           onChange={(value) => change("event", "end_time", value)}
+        />
+        <Field
+          label="Horário de retirada"
+          type="time"
+          value={draft.event?.pickup_time}
+          onChange={(value) => change("event", "pickup_time", value)}
         />
         <Field
           label="Endereço"
