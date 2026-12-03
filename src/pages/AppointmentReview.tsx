@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
-  CalendarCheck2,
   ClipboardList,
   ExternalLink,
   LoaderCircle,
@@ -32,17 +31,6 @@ type FieldProps = {
   min?: number;
   inputMode?: "text" | "numeric" | "tel" | "decimal";
   onBlur?: () => void;
-};
-
-type ConfirmationModalProps = {
-  open: boolean;
-  busy: boolean;
-  customerName: string;
-  eventDate?: string;
-  totalAmount?: number | null;
-  items: Array<{ name: string; quantity: number }>;
-  onCancel: () => void;
-  onConfirm: () => void;
 };
 
 function formatMoney(value?: number | null) {
@@ -154,118 +142,6 @@ function CurrencyField({ value, onChange }: { value?: number | null; onChange: (
   );
 }
 
-function ConfirmationModal({
-  open,
-  busy,
-  customerName,
-  eventDate,
-  totalAmount,
-  items,
-  onCancel,
-  onConfirm,
-}: ConfirmationModalProps) {
-  if (!open) return null;
-
-  return (
-    <div
-      className="fixed inset-0 z-[70] grid place-items-center bg-slate-950/55 p-5 backdrop-blur-sm"
-      onClick={busy ? undefined : onCancel}
-    >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="confirm-reservation-title"
-        onClick={(event) => event.stopPropagation()}
-        className="w-full max-w-lg overflow-hidden rounded-[2rem] bg-white shadow-2xl"
-      >
-        <div className="bg-gradient-to-br from-[#00BFFF] to-[#008fc0] px-6 py-7 text-white sm:px-8">
-          <span className="grid h-12 w-12 place-items-center rounded-2xl bg-white/20">
-            <CalendarCheck2 size={24} />
-          </span>
-          <p className="mt-5 text-xs font-black uppercase tracking-[.18em] text-white/75">
-            Confirmação de reserva
-          </p>
-          <h2
-            id="confirm-reservation-title"
-            className="mt-2 text-3xl font-black tracking-[-.04em]"
-          >
-            Tudo pronto para confirmar?
-          </h2>
-          <p className="mt-3 text-sm leading-relaxed text-white/85">
-            A reserva será registrada na agenda e ficará disponível para sua
-            equipe acompanhar.
-          </p>
-        </div>
-
-        <div className="space-y-5 p-6 sm:p-8">
-          <div className="rounded-2xl bg-slate-50 p-4">
-            <p className="text-xs font-black uppercase tracking-wide text-slate-400">
-              Cliente
-            </p>
-            <p className="mt-1 font-black text-slate-900">
-              {customerName || "Cliente não identificado"}
-            </p>
-            <p className="mt-2 text-sm font-medium text-slate-500">
-              {eventDate || "Data a definir"} · {items.length}{" "}
-              {items.length === 1 ? "produto" : "produtos"}
-            </p>
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between gap-4">
-              <p className="text-sm font-black text-slate-800">
-                Itens da reserva
-              </p>
-              <p className="text-lg font-black text-slate-900">
-                {formatMoney(totalAmount)}
-              </p>
-            </div>
-            <div className="mt-3 max-h-36 space-y-2 overflow-y-auto pr-1">
-              {items.map((item, index) => (
-                <div
-                  key={`${item.name}-${index}`}
-                  className="flex items-center justify-between gap-4 rounded-xl border border-slate-100 px-3 py-2.5"
-                >
-                  <span className="truncate text-sm font-bold text-slate-700">
-                    {item.name}
-                  </span>
-                  <span className="shrink-0 rounded-lg bg-cyan-50 px-2 py-1 text-xs font-black text-cyan-800">
-                    {item.quantity}×
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onCancel}
-              className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-bold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
-            >
-              Continuar revisando
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onConfirm}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-950 px-5 py-3 text-sm font-bold text-white transition hover:bg-slate-800 disabled:opacity-60"
-            >
-              {busy ? (
-                <LoaderCircle className="animate-spin" size={17} />
-              ) : (
-                <CalendarCheck2 size={17} />
-              )}
-              {busy ? "Confirmando..." : "Confirmar reserva"}
-            </button>
-          </div>
-        </div>
-      </section>
-    </div>
-  );
-}
-
 function Field({ label, value, onChange, type = "text", min, inputMode, onBlur }: FieldProps) {
   return (
     <label className="block text-sm font-bold text-slate-700">
@@ -357,14 +233,12 @@ function Editor(
   const [productToAdd, setProductToAdd] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [confirming, setConfirming] = useState(false);
 
   useEffect(() => {
     setDraft(formatReviewDraft(message.extracted_data));
     setItems(message.appointment_message_items || []);
     setProductToAdd("");
     setNotice("");
-    setConfirming(false);
   }, [message]);
 
   const issues = useMemo(() => reviewIssues(draft, items), [draft, items]);
@@ -480,43 +354,24 @@ function Editor(
     setBusy(true);
     setNotice("");
     try {
-      const { status } = await persistReview();
-      setNotice(
-        status === "ready_to_confirm"
-          ? "Revisão salva. A reserva está pronta para confirmação."
-          : "Revisão salva. Complete os campos pendentes para prosseguir.",
+      const { nextIssues } = await persistReview();
+      if (nextIssues.length) {
+        setNotice("Revisão salva. Corrija as pendências para criar o agendamento.");
+        onSaved();
+        return;
+      }
+
+      const { data, error } = await supabase.rpc(
+        "confirm_appointment_message",
+        { p_message_id: message.id },
       );
-      onSaved();
+      if (error) throw error;
+      setNotice(`Agendamento criado com sucesso (#${data}).`);
+      onConfirmed();
     } catch (error) {
       setNotice(`Não foi possível salvar: ${error.message}`);
     } finally {
       setBusy(false);
-    }
-  };
-
-  const confirm = async () => {
-    setBusy(true);
-    setNotice("");
-    try {
-      const { nextIssues } = await persistReview();
-      if (nextIssues.length) {
-        setNotice("Corrija as pendências antes de confirmar a reserva.");
-        return;
-      }
-      const { data, error } = await supabase.rpc(
-        "confirm_appointment_message",
-        {
-          p_message_id: message.id,
-        },
-      );
-      if (error) throw error;
-      setNotice(`Reserva confirmada com sucesso (#${data}).`);
-      onConfirmed();
-    } catch (error) {
-      setNotice(`Não foi possível confirmar: ${error.message}`);
-    } finally {
-      setBusy(false);
-      setConfirming(false);
     }
   };
 
@@ -735,34 +590,12 @@ function Editor(
           ) : (
             <Save size={17} />
           )}{" "}
-          Salvar revisão
-        </button>
-        <button
-          disabled={busy || issues.length > 0}
-          onClick={() => setConfirming(true)}
-          className="inline-flex items-center gap-2 rounded-xl bg-[#00BFFF] px-5 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <CalendarCheck2 size={17} /> Confirmar reserva
+          Salvar como agendamento
         </button>
         {notice && (
           <p className="text-sm font-semibold text-slate-600">{notice}</p>
         )}
       </div>
-      <ConfirmationModal
-        open={confirming}
-        busy={busy}
-        customerName={draft.client?.name || ""}
-        eventDate={draft.event?.date}
-        totalAmount={draft.total_amount}
-        items={items.map((item) => ({
-          name:
-            products.find((product) => product.id === item.product_id)?.name ||
-            item.original_name,
-          quantity: item.quantity || 1,
-        }))}
-        onCancel={() => setConfirming(false)}
-        onConfirm={confirm}
-      />
     </section>
   );
 }
@@ -895,8 +728,9 @@ export default function AppointmentReview() {
             Revisar mensagens
           </h1>
           <p className="mt-3 max-w-2xl leading-relaxed text-slate-500">
-            Corrija os dados, vincule os produtos e confirme apenas quando a
-            reserva estiver pronta.
+            Corrija os dados e vincule os produtos. Ao salvar, os dados completos
+            viram um agendamento; revisões com pendências ficam na fila para
+            você corrigir.
           </p>
         </header>
         {error ? (
