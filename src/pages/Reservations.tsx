@@ -2,12 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   Ban,
-  CalendarDays,
   CheckCircle2,
   ClipboardList,
   LoaderCircle,
-  MapPin,
-  Phone,
+  MessageCircle,
+  Pencil,
+  Save,
   Search,
   TriangleAlert,
   X,
@@ -17,9 +17,9 @@ import { adminSupabase as supabase } from "@/lib/adminApi";
 import AdminWorkspace from "@/components/admin/AdminWorkspace";
 import { Link } from "react-router-dom";
 
-/** @typedef {{ name?: string, document_number?: string, phone?: string }} Customer */
+/** @typedef {{ id?: string, name?: string, document_number?: string, phone?: string }} Customer */
 /** @typedef {{ original_name: string, quantity: number, products?: { name?: string } | { name?: string }[] }} ReservationItem */
-/** @typedef {{ id: string, event_date: string, start_time?: string | null, end_time?: string | null, address?: string | null, venue_type?: string | null, total_amount?: number | null, status: string, customers?: Customer | Customer[], appointment_items?: ReservationItem[] }} Reservation */
+/** @typedef {{ id: string, event_date: string, start_time?: string | null, end_time?: string | null, delivery_date?: string | null, delivery_time?: string | null, pickup_date?: string | null, pickup_time?: string | null, address?: string | null, venue_type?: string | null, notes?: string | null, total_amount?: number | null, amount_paid?: number | null, delivered?: boolean, picked_up?: boolean, status: string, customers?: Customer | Customer[], appointment_items?: ReservationItem[] }} Reservation */
 
 const statusLabels = {
   confirmed: "Confirmada",
@@ -63,6 +63,35 @@ function getItemName(item) {
     ? item.products[0]
     : item.products;
   return product?.name || item.original_name;
+}
+
+function formatDate(value) {
+  return value
+    ? new Intl.DateTimeFormat("pt-BR").format(new Date(`${value}T12:00:00`))
+    : "A definir";
+}
+
+function getWhatsAppUrl(phone) {
+  const digits = String(phone || "").replace(/\D/g, "");
+  if (!digits) return "";
+  const number = digits.startsWith("55") ? digits : `55${digits}`;
+  return `https://wa.me/${number}`;
+}
+
+function getPaymentStatus(reservation) {
+  const paid = Number(reservation.amount_paid || 0);
+  if (reservation.total_amount === null || reservation.total_amount === undefined)
+    return paid > 0 ? "Parcial" : "A definir";
+  if (Number(reservation.total_amount) > 0 && paid >= Number(reservation.total_amount))
+    return "Pago";
+  return paid > 0 ? "Parcial" : "Pendente";
+}
+
+function getPaymentStatusClass(status) {
+  if (status === "Pago") return "bg-emerald-50 text-emerald-700";
+  if (status === "Parcial") return "bg-amber-50 text-amber-700";
+  if (status === "A definir") return "bg-slate-100 text-slate-500";
+  return "bg-rose-50 text-rose-700";
 }
 
 function StatusConfirmationModal({ action, busy, onCancel, onConfirm }) {
@@ -187,6 +216,10 @@ export default function Reservations() {
   const [notice, setNotice] = useState("");
   const [pendingAction, setPendingAction] = useState(null);
   const [statusBusy, setStatusBusy] = useState(false);
+  const [editingReservation, setEditingReservation] = useState(null);
+  const [editData, setEditData] = useState(null);
+  const [editBusy, setEditBusy] = useState(false);
+  const [trackingBusyId, setTrackingBusyId] = useState("");
 
   const load = async () => {
     setLoading(true);
@@ -195,7 +228,7 @@ export default function Reservations() {
       const { data, error } = await supabase
         .from("appointments")
         .select(
-          "id, event_date, start_time, end_time, address, venue_type, total_amount, status, customers(name, document_number, phone), appointment_items(quantity, original_name, products(name))",
+          "id, event_date, start_time, end_time, delivery_date, delivery_time, pickup_date, pickup_time, address, venue_type, notes, total_amount, amount_paid, delivered, picked_up, status, customers(name, document_number, phone), appointment_items(quantity, original_name, products(name))",
         )
         .order("event_date", { ascending: true });
       if (error) throw error;
@@ -241,9 +274,12 @@ export default function Reservations() {
         statusFilter === "all" || reservation.status === statusFilter;
       const haystack = [
         customer?.name,
+        customer?.document_number,
         customer?.phone,
         reservation.address,
         reservation.venue_type,
+        reservation.notes,
+        ...(reservation.appointment_items || []).map(getItemName),
       ]
         .filter(Boolean)
         .join(" ")
@@ -271,6 +307,87 @@ export default function Reservations() {
     } finally {
       setStatusBusy(false);
       setPendingAction(null);
+    }
+  };
+
+  const openEditor = (reservation) => {
+    setNotice("");
+    setEditingReservation(reservation);
+    setEditData({
+      delivery_date: reservation.delivery_date || "",
+      delivery_time: reservation.delivery_time?.slice(0, 5) || "",
+      pickup_date: reservation.pickup_date || "",
+      pickup_time: reservation.pickup_time?.slice(0, 5) || "",
+      address: reservation.address || "",
+      venue_type: reservation.venue_type || "",
+      notes: reservation.notes || "",
+      total_amount:
+        reservation.total_amount === null || reservation.total_amount === undefined
+          ? ""
+          : String(reservation.total_amount),
+      amount_paid: String(reservation.amount_paid ?? 0),
+    });
+  };
+
+  const saveOperationalDetails = async (event) => {
+    event.preventDefault();
+    if (!editingReservation || !editData) return;
+    const amountPaid = Number(editData.amount_paid || 0);
+    const totalAmount = editData.total_amount === "" ? null : Number(editData.total_amount);
+    if (!Number.isFinite(amountPaid) || amountPaid < 0 || (totalAmount !== null && (!Number.isFinite(totalAmount) || totalAmount < 0))) {
+      setNotice("Informe valores válidos e iguais ou maiores que zero.");
+      return;
+    }
+
+    setEditBusy(true);
+    setNotice("");
+    try {
+      const { error } = await supabase
+        .from("appointments")
+        .update({
+          delivery_date: editData.delivery_date || null,
+          delivery_time: editData.delivery_time || null,
+          pickup_date: editData.pickup_date || null,
+          pickup_time: editData.pickup_time || null,
+          address: editData.address.trim() || null,
+          venue_type: editData.venue_type.trim() || null,
+          notes: editData.notes.trim() || null,
+          total_amount: totalAmount,
+          amount_paid: amountPaid,
+        })
+        .eq("id", editingReservation.id);
+      if (error) throw error;
+      setEditingReservation(null);
+      setEditData(null);
+      await load();
+      setNotice("Dados da reserva atualizados.");
+    } catch (error) {
+      setNotice(`Não foi possível atualizar a reserva: ${error.message}`);
+    } finally {
+      setEditBusy(false);
+    }
+  };
+
+  const toggleTrackingStatus = async (reservation, field, label) => {
+    setTrackingBusyId(reservation.id);
+    setNotice("");
+    try {
+      const nextValue = !reservation[field];
+      const { error } = await supabase
+        .from("appointments")
+        .update({ [field]: nextValue })
+        .eq("id", reservation.id);
+      if (error) throw error;
+      setReservations((current) =>
+        current.map((item) =>
+          item.id === reservation.id ? { ...item, [field]: nextValue } : item,
+        ),
+      );
+      setNotice(`${label}: ${nextValue ? "sim" : "não"}.`);
+    } catch (error) {
+      setNotice(`Não foi possível atualizar ${label.toLocaleLowerCase("pt-BR")}: ${error.message}`);
+    } finally {
+      setTrackingBusyId("");
     }
   };
 
@@ -414,113 +531,108 @@ export default function Reservations() {
             </div>
           </section>
         ) : (
-          <div className="mt-8 space-y-4">
-            {filteredReservations.map((reservation) => {
-              const customer = getCustomer(reservation);
-              const canComplete = reservation.status === "confirmed";
-              return (
-                <article
-                  key={reservation.id}
-                  className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
-                >
-                  <div className="flex flex-col gap-5 xl:flex-row xl:items-center">
-                    <div className="min-w-52 xl:w-56">
-                      <div className="flex items-center gap-2 text-[#008fc0]">
-                        <CalendarDays size={18} />
-                        <span className="text-sm font-black">
-                          {new Intl.DateTimeFormat("pt-BR").format(
-                            new Date(`${reservation.event_date}T12:00:00`),
-                          )}
-                        </span>
-                      </div>
-                      <p className="mt-2 font-bold text-slate-800">
-                        {formatTime(reservation.start_time)}
-                        {reservation.end_time
-                          ? ` às ${formatTime(reservation.end_time)}`
-                          : ""}
-                      </p>
-                      <span
-                        className={`mt-3 inline-flex rounded-full px-3 py-1 text-xs font-black ${statusClasses[reservation.status] || statusClasses.draft}`}
-                      >
-                        {statusLabels[reservation.status] || reservation.status}
-                      </span>
-                    </div>
-                    <div className="min-w-52 xl:w-64">
-                      <h2 className="font-black text-slate-900">
-                        {customer?.name || "Cliente não identificado"}
-                      </h2>
-                      {customer?.phone && (
-                        <p className="mt-2 flex items-center gap-2 text-sm text-slate-500">
-                          <Phone size={15} /> {customer.phone}
-                        </p>
-                      )}
-                      {customer?.document_number && (
-                        <p className="mt-1 text-xs font-semibold text-slate-400">
-                          CPF/CNPJ: {customer.document_number}
-                        </p>
-                      )}
-                    </div>
-                    <div className="min-w-52 flex-1">
-                      <p className="flex items-start gap-2 text-sm font-semibold text-slate-600">
-                        <MapPin
-                          className="mt-0.5 shrink-0 text-[#00BFFF]"
-                          size={16}
-                        />{" "}
-                        <span>
-                          {reservation.address || "Endereço não informado"}
-                          {reservation.venue_type
-                            ? ` · ${reservation.venue_type}`
-                            : ""}
-                        </span>
-                      </p>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {(reservation.appointment_items || []).map(
-                          (item, index) => (
-                            <span
-                              key={`${item.original_name}-${index}`}
-                              className="rounded-full bg-cyan-50 px-3 py-1.5 text-xs font-bold text-cyan-800"
-                            >
-                              {item.quantity}× {getItemName(item)}
-                            </span>
-                          ),
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between gap-4 xl:block xl:text-right">
-                      <p className="text-lg font-black">
-                        {formatMoney(reservation.total_amount)}
-                      </p>
-                      {canComplete && (
-                        <button
-                          onClick={() =>
-                            setPendingAction({
-                              reservation,
-                              status: "completed",
-                            })
-                          }
-                          className="mt-3 inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700"
-                        >
-                          <CheckCircle2 size={15} /> Concluir
-                        </button>
-                      )}
-                      {reservation.status === "confirmed" && (
-                        <button
-                          onClick={() =>
-                            setPendingAction({
-                              reservation,
-                              status: "cancelled",
-                            })
-                          }
-                          className="mt-3 block text-xs font-bold text-rose-600"
-                        >
-                          Cancelar reserva
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
+          <div className="mt-8 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+            <div className="overflow-x-auto">
+              <table className="min-w-[1900px] w-full text-left text-sm">
+                <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="px-4 py-4">Evento</th>
+                    <th className="px-4 py-4">Entrega</th>
+                    <th className="px-4 py-4">Retirada</th>
+                    <th className="px-4 py-4">Cliente</th>
+                    <th className="px-4 py-4">CPF/CNPJ</th>
+                    <th className="px-4 py-4">WhatsApp</th>
+                    <th className="px-4 py-4">Endereço / tipo</th>
+                    <th className="px-4 py-4">Observações</th>
+                    <th className="px-4 py-4">Serviços</th>
+                    <th className="px-4 py-4">Valor total</th>
+                    <th className="px-4 py-4">Pago</th>
+                    <th className="px-4 py-4">Entregue</th>
+                    <th className="px-4 py-4">Retirado</th>
+                    <th className="px-4 py-4">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredReservations.map((reservation) => {
+                    const customer = getCustomer(reservation);
+                    const whatsappUrl = getWhatsAppUrl(customer?.phone);
+                    const paymentStatus = getPaymentStatus(reservation);
+                    const canComplete = reservation.status === "confirmed";
+                    return (
+                      <tr key={reservation.id} className="align-top hover:bg-slate-50/70">
+                        <td className="whitespace-nowrap px-4 py-4">
+                          <p className="font-black text-slate-900">{formatDate(reservation.event_date)}</p>
+                          <p className="mt-1 text-xs text-slate-500">
+                            {formatTime(reservation.start_time)}{reservation.end_time ? `–${formatTime(reservation.end_time)}` : ""}
+                          </p>
+                          <span className={`mt-2 inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${statusClasses[reservation.status] || statusClasses.draft}`}>
+                            {statusLabels[reservation.status] || reservation.status}
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-4">
+                          <p className="font-semibold text-slate-700">{formatDate(reservation.delivery_date)}</p>
+                          <p className="mt-1 text-xs text-slate-500">{formatTime(reservation.delivery_time)}</p>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-4">
+                          <p className="font-semibold text-slate-700">{formatDate(reservation.pickup_date)}</p>
+                          <p className="mt-1 text-xs text-slate-500">{formatTime(reservation.pickup_time)}</p>
+                        </td>
+                        <td className="max-w-48 px-4 py-4 font-bold text-slate-900">{customer?.name || "Cliente não identificado"}</td>
+                        <td className="whitespace-nowrap px-4 py-4 text-slate-600">{customer?.document_number || "—"}</td>
+                        <td className="whitespace-nowrap px-4 py-4">
+                          {whatsappUrl ? (
+                            <a href={whatsappUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 font-bold text-emerald-700 hover:bg-emerald-100" aria-label={`Abrir WhatsApp de ${customer?.name || "cliente"}`}>
+                              <MessageCircle size={16} /> {customer.phone}
+                            </a>
+                          ) : <span className="text-slate-400">Sem celular</span>}
+                        </td>
+                        <td className="max-w-64 px-4 py-4">
+                          <p className="font-medium text-slate-700">{reservation.address || "Endereço não informado"}</p>
+                          <p className="mt-1 text-xs text-slate-500">{reservation.venue_type || "Tipo não informado"}</p>
+                        </td>
+                        <td className="max-w-56 whitespace-normal px-4 py-4 text-slate-600">{reservation.notes || "—"}</td>
+                        <td className="max-w-64 whitespace-normal px-4 py-4">
+                          <div className="flex flex-wrap gap-1.5">
+                            {(reservation.appointment_items || []).map((item, index) => (
+                              <span key={`${item.original_name}-${index}`} className="rounded-full bg-cyan-50 px-2.5 py-1 text-xs font-bold text-cyan-800">
+                                {item.quantity}× {getItemName(item)}
+                              </span>
+                            ))}
+                            {!reservation.appointment_items?.length && <span className="text-slate-400">—</span>}
+                          </div>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-4 font-black text-slate-900">{formatMoney(reservation.total_amount)}</td>
+                        <td className="whitespace-nowrap px-4 py-4">
+                          <p className="font-bold text-slate-800">{formatMoney(reservation.amount_paid || 0)}</p>
+                          <span className={`mt-1 inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${getPaymentStatusClass(paymentStatus)}`}>{paymentStatus}</span>
+                          {reservation.total_amount !== null && reservation.total_amount !== undefined && <p className="mt-1 text-xs text-slate-500">Saldo: {formatMoney(Math.max(0, Number(reservation.total_amount) - Number(reservation.amount_paid || 0)))}</p>}
+                        </td>
+                        <td className="px-4 py-4">
+                          <button type="button" disabled={trackingBusyId === reservation.id} onClick={() => toggleTrackingStatus(reservation, "delivered", "Entrega realizada")} aria-pressed={Boolean(reservation.delivered)} className={`rounded-xl px-3 py-2 text-xs font-bold disabled:opacity-50 ${reservation.delivered ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+                            {reservation.delivered ? "Sim" : "Não"}
+                          </button>
+                        </td>
+                        <td className="px-4 py-4">
+                          <button type="button" disabled={trackingBusyId === reservation.id} onClick={() => toggleTrackingStatus(reservation, "picked_up", "Retirada realizada")} aria-pressed={Boolean(reservation.picked_up)} className={`rounded-xl px-3 py-2 text-xs font-bold disabled:opacity-50 ${reservation.picked_up ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+                            {reservation.picked_up ? "Sim" : "Não"}
+                          </button>
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="flex flex-col items-start gap-2">
+                            <button type="button" onClick={() => openEditor(reservation)} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">
+                              <Pencil size={14} /> Editar
+                            </button>
+                            {canComplete && <button type="button" onClick={() => setPendingAction({ reservation, status: "completed" })} className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700"><CheckCircle2 size={14} /> Concluir</button>}
+                            {reservation.status === "confirmed" && <button type="button" onClick={() => setPendingAction({ reservation, status: "cancelled" })} className="text-xs font-bold text-rose-600">Cancelar</button>}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p className="border-t border-slate-100 px-4 py-3 text-xs font-medium text-slate-500">Deslize horizontalmente para ver todas as colunas. Clique em “Editar” para alterar horários, observações e valores.</p>
           </div>
         )}
       </div>
@@ -532,6 +644,36 @@ export default function Reservations() {
           performStatusUpdate(pendingAction.reservation, pendingAction.status)
         }
       />
+      {editingReservation && editData && (
+        <div className="fixed inset-0 z-[70] grid place-items-center bg-slate-950/55 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget && !editBusy) { setEditingReservation(null); setEditData(null); } }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="reservation-edit-title" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl sm:p-8">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-black uppercase tracking-[.18em] text-[#008fc0]">Reserva · {getCustomer(editingReservation)?.name || "Cliente"}</p>
+                <h2 id="reservation-edit-title" className="mt-2 text-2xl font-black text-slate-900">Editar operação e pagamento</h2>
+              </div>
+              <button type="button" disabled={editBusy} onClick={() => { setEditingReservation(null); setEditData(null); }} className="rounded-xl p-2 text-slate-500 hover:bg-slate-100" aria-label="Fechar edição"><X size={20} /></button>
+            </div>
+            <form className="mt-6 space-y-5" onSubmit={saveOperationalDetails}>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="text-sm font-bold text-slate-700">Data de entrega<input type="date" value={editData.delivery_date} onChange={(event) => setEditData({ ...editData, delivery_date: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
+                <label className="text-sm font-bold text-slate-700">Horário de entrega<input type="time" value={editData.delivery_time} onChange={(event) => setEditData({ ...editData, delivery_time: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
+                <label className="text-sm font-bold text-slate-700">Data de retirada<input type="date" value={editData.pickup_date} onChange={(event) => setEditData({ ...editData, pickup_date: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
+                <label className="text-sm font-bold text-slate-700">Horário de retirada<input type="time" value={editData.pickup_time} onChange={(event) => setEditData({ ...editData, pickup_time: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
+                <label className="text-sm font-bold text-slate-700 sm:col-span-2">Endereço<input type="text" value={editData.address} onChange={(event) => setEditData({ ...editData, address: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
+                <label className="text-sm font-bold text-slate-700 sm:col-span-2">Tipo de endereço<input type="text" value={editData.venue_type} onChange={(event) => setEditData({ ...editData, venue_type: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" placeholder="Ex.: residência, salão ou área rural" /></label>
+                <label className="text-sm font-bold text-slate-700">Valor total (R$)<input type="number" min="0" step="0.01" value={editData.total_amount} onChange={(event) => setEditData({ ...editData, total_amount: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
+                <label className="text-sm font-bold text-slate-700">Sinal / valor já pago (R$)<input type="number" min="0" step="0.01" value={editData.amount_paid} onChange={(event) => setEditData({ ...editData, amount_paid: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
+              </div>
+              <label className="block text-sm font-bold text-slate-700">Observações<textarea rows={4} value={editData.notes} onChange={(event) => setEditData({ ...editData, notes: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" placeholder="Instruções para entrega, retirada ou montagem" /></label>
+              <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                <button type="button" disabled={editBusy} onClick={() => { setEditingReservation(null); setEditData(null); }} className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-bold text-slate-600">Cancelar</button>
+                <button type="submit" disabled={editBusy} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#00BFFF] px-5 py-3 text-sm font-bold text-white disabled:opacity-60">{editBusy ? <LoaderCircle size={16} className="animate-spin" /> : <Save size={16} />}{editBusy ? "Salvando..." : "Salvar alterações"}</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
     </AdminWorkspace>
   );
 }
