@@ -431,7 +431,7 @@ export default function Reservations() {
 
   return (
     <AdminWorkspace>
-      <div className="mx-auto max-w-7xl">
+      <div className="w-full max-w-none">
         <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
           <Link
             to="/admin"

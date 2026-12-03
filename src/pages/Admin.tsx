@@ -365,6 +365,7 @@ function ProductForm(
     product
       ? {
           ...product,
+          recommended_age: product.recommended_age || "",
           features: product.features.join("\n"),
           price: product.price ?? "",
         }
@@ -407,6 +408,7 @@ function ProductForm(
       }
       const payload = {
         ...form,
+        recommended_age: form.recommended_age.trim(),
         image_path: imagePath,
         price: form.price === "" ? null : Number(form.price),
         features: form.features
@@ -466,14 +468,14 @@ function ProductForm(
           {[
             ["name", "Nome da atração"],
             ["category", "Categoria"],
-            ["recommended_age", "Idade recomendada"],
+            ["recommended_age", "Idade recomendada (opcional)"],
             ["size", "Tamanho / medidas"],
             ["capacity", "Capacidade"],
           ].map(([key, label]) => (
             <label key={key} className="text-sm font-bold text-slate-700">
               {label}
               <input
-                required
+                required={key !== "recommended_age"}
                 value={form[key]}
                 onChange={(event) => field(key, event.target.value)}
                 className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none transition focus:border-[#00BFFF] focus:bg-white"
