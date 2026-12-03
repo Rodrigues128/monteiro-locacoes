@@ -225,6 +225,19 @@ export default function Reservations() {
     setLoading(true);
     setNotice("");
     try {
+      const { data: readyReviews, error: reviewsError } = await supabase
+        .from("appointment_messages")
+        .select("id")
+        .eq("status", "ready_to_confirm");
+      if (reviewsError) throw reviewsError;
+
+      const creationResults = await Promise.all(
+        (readyReviews || []).map(({ id }) =>
+          supabase.rpc("confirm_appointment_message", { p_message_id: id }),
+        ),
+      );
+      const failedCreations = creationResults.filter((result) => result.error);
+
       const { data, error } = await supabase
         .from("appointments")
         .select(
@@ -233,6 +246,11 @@ export default function Reservations() {
         .order("event_date", { ascending: true });
       if (error) throw error;
       setReservations(/** @type {Reservation[]} */ data || []);
+      if (failedCreations.length) {
+        setNotice(
+          `${failedCreations.length} revisão(ões) pronta(s) não puderam virar reserva. Abra “Revisar mensagens” para conferir os dados.`,
+        );
+      }
     } catch (error) {
       setNotice(`Não foi possível carregar as reservas: ${error.message}`);
     } finally {
