@@ -604,7 +604,7 @@ export default function Admin() {
         supabase
           .from("appointments")
           .select(
-            "id, event_date, start_time, end_time, address, venue_type, total_amount, status, customers(id, name, phone), appointment_items(quantity, original_name, products(name))",
+            "id, event_date, start_time, end_time, address, venue_type, total_amount, status, customers(id, name, phone), appointment_items(quantity, original_name)",
           )
           .in("status", ["confirmed", "completed"])
           .order("event_date", { ascending: true }),

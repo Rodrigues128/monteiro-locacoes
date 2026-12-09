@@ -5,18 +5,14 @@ import {
   ExternalLink,
   LoaderCircle,
   Save,
-  Sparkles,
   TriangleAlert,
 } from "lucide-react";
-import { reviewIssues, suggestProduct } from "@/lib/appointmentMatching";
-import { normalizeText } from "@/lib/appointmentParser";
+import { reviewIssues } from "@/lib/appointmentMatching";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { adminSupabase as supabase } from "@/lib/adminApi";
 import AdminWorkspace from "@/components/admin/AdminWorkspace";
 import { Link } from "react-router-dom";
 
-/** @typedef {{ id: string, name: string, active: boolean }} Product */
-/** @typedef {{ product_id: string, normalized_alias: string }} ProductAlias */
 /** @typedef {{ name?: string, document_number?: string, phone?: string, phone_numbers?: string[] }} ClientData */
 /** @typedef {{ date?: string, start_time?: string, end_time?: string, delivery_time?: string, pickup_time?: string, address?: string, venue_type?: string }} EventData */
 /** @typedef {{ client?: ClientData, event?: EventData, total_amount?: number | null }} AppointmentDraft */
@@ -214,12 +210,10 @@ function MessageList(
   );
 }
 
-/** @typedef {{ message: AppointmentMessage, products: Product[], aliases: ProductAlias[], onSaved: () => void, onConfirmed: () => void }} EditorProps */
+/** @typedef {{ message: AppointmentMessage, onSaved: () => void, onConfirmed: () => void }} EditorProps */
 function Editor(
   /** @type {EditorProps} */ {
     message,
-    products,
-    aliases,
     onSaved,
     onConfirmed,
   },
@@ -230,14 +224,12 @@ function Editor(
   const [items, setItems] = useState(
     /** @type {MessageItem[]} */ message.appointment_message_items || [],
   );
-  const [productToAdd, setProductToAdd] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
     setDraft(formatReviewDraft(message.extracted_data));
     setItems(message.appointment_message_items || []);
-    setProductToAdd("");
     setNotice("");
   }, [message]);
 
@@ -250,76 +242,11 @@ function Editor(
     }));
   };
 
-  const changeItem = (id, productId) => {
-    setItems((current) =>
-      current.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              product_id: productId || null,
-              match_type: productId ? "manual" : "unidentified",
-              confidence: productId ? 1 : null,
-              needs_review: !productId,
-            }
-          : item,
-      ),
-    );
-  };
-
   const changeQuantity = (id, value) => {
     const quantity = Math.max(1, Math.floor(Number(value) || 1));
     setItems((current) =>
       current.map((item) => (item.id === id ? { ...item, quantity } : item)),
     );
-  };
-
-  const suggest = () => {
-    setItems((current) =>
-      current.map((item) => {
-        if (item.product_id) return item;
-        const suggestion = suggestProduct(
-          item.original_name,
-          products,
-          aliases,
-        );
-        return { ...item, ...suggestion, needs_review: !suggestion.product_id };
-      }),
-    );
-  };
-
-  const addProduct = async () => {
-    const product = products.find((item) => item.id === productToAdd);
-    if (!product) {
-      setNotice("Escolha um produto do catalogo para adicionar.");
-      return;
-    }
-
-    setBusy(true);
-    setNotice("");
-    try {
-      const { data, error } = await supabase
-        .from("appointment_message_items")
-        .insert({
-          message_id: message.id,
-          original_name: product.name,
-          normalized_name: normalizeText(product.name),
-          product_id: product.id,
-          quantity: 1,
-          match_type: "manual",
-          confidence: 1,
-          needs_review: false,
-        })
-        .select("*")
-        .single();
-      if (error) throw error;
-      setItems((current) => [...current, data]);
-      setProductToAdd("");
-      setNotice("Produto adicionado a reserva.");
-    } catch (error) {
-      setNotice(`Nao foi possivel adicionar o produto: ${error.message}`);
-    } finally {
-      setBusy(false);
-    }
   };
 
   const persistReview = async () => {
@@ -336,11 +263,11 @@ function Editor(
         supabase
           .from("appointment_message_items")
           .update({
-            product_id: item.product_id,
+            product_id: null,
             quantity: Math.max(1, Math.floor(Number(item.quantity) || 1)),
-            match_type: item.match_type,
-            confidence: item.confidence,
-            needs_review: !item.product_id,
+            match_type: "unidentified",
+            confidence: null,
+            needs_review: false,
           })
           .eq("id", item.id),
       ),
@@ -384,12 +311,6 @@ function Editor(
           </p>
           <h2 className="mt-2 text-2xl font-black">Dados do agendamento</h2>
         </div>
-        <button
-          onClick={suggest}
-          className="inline-flex items-center gap-2 rounded-xl border border-cyan-200 bg-cyan-50 px-4 py-2.5 text-sm font-bold text-[#008fc0]"
-        >
-          <Sparkles size={16} /> Sugerir vínculos
-        </button>
       </div>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
@@ -481,26 +402,22 @@ function Editor(
 
       <div className="mt-8 border-t border-slate-100 pt-6">
         <p className="text-xs font-black uppercase tracking-[.18em] text-[#00BFFF]">
-          Produtos do catalogo
+          Serviços do agendamento
         </p>
-        <h3 className="font-black">Produtos da reserva</h3>
+        <h3 className="font-black">Itens informados na mensagem</h3>
         <p className="mt-1 text-sm text-slate-500">
-          Vincule cada produto identificado na mensagem e informe a quantidade.
+          Os nomes são mantidos como vieram no agendamento. Ajuste apenas as quantidades, se necessário.
         </p>
         <div className="mt-4 space-y-3">
           {items.map((item) => (
             <div
               key={item.id}
-              className="grid gap-3 rounded-2xl bg-slate-50 p-4 md:grid-cols-[1fr_110px_1.2fr]"
+              className="grid gap-3 rounded-2xl bg-slate-50 p-4 md:grid-cols-[1fr_140px]"
             >
               <div>
                 <p className="font-bold text-slate-800">{item.original_name}</p>
                 <p className="mt-1 text-xs font-bold uppercase tracking-wide text-slate-400">
-                  {item.match_type === "alias"
-                    ? "Apelido reconhecido"
-                    : item.match_type === "normalized"
-                      ? "Nome reconhecido"
-                      : "Revisão manual"}
+                  Conforme informado
                 </p>
               </div>
               <Field
@@ -510,51 +427,9 @@ function Editor(
                 value={item.quantity || 1}
                 onChange={(value) => changeQuantity(item.id, value)}
               />
-              <label className="block text-sm font-bold text-slate-700">
-                Produto
-                <select
-                  value={item.product_id || ""}
-                  onChange={(event) => changeItem(item.id, event.target.value)}
-                  className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold outline-none focus:border-[#00BFFF]"
-                >
-                  <option value="">Escolha um produto</option>
-                  {products.map((product) => (
-                    <option key={product.id} value={product.id}>
-                      {product.name}
-                      {product.active ? "" : " (inativo)"}
-                    </option>
-                  ))}
-                </select>
-              </label>
             </div>
           ))}
         </div>
-      </div>
-
-      <div className="mt-4 flex flex-wrap items-end gap-3 rounded-2xl border border-dashed border-slate-300 bg-white p-4">
-        <label className="min-w-60 flex-1 text-sm font-bold text-slate-700">
-          Adicionar produto a reserva
-          <select
-            value={productToAdd}
-            onChange={(event) => setProductToAdd(event.target.value)}
-            className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold outline-none focus:border-[#00BFFF]"
-          >
-            <option value="">Escolha um produto do catalogo</option>
-            {products.map((product) => (
-              <option key={product.id} value={product.id}>
-                {product.name}
-                {product.active ? "" : " (inativo)"}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          disabled={busy || !productToAdd}
-          onClick={addProduct}
-          className="rounded-xl border border-cyan-200 bg-cyan-50 px-4 py-2.5 text-sm font-bold text-[#008fc0] disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          Adicionar produto
-        </button>
       </div>
 
       {issues.length > 0 && (
@@ -606,8 +481,6 @@ export default function AppointmentReview() {
   const [messages, setMessages] = useState(
     /** @type {AppointmentMessage[]} */ [],
   );
-  const [products, setProducts] = useState(/** @type {Product[]} */ []);
-  const [aliases, setAliases] = useState(/** @type {ProductAlias[]} */ []);
   const [selected, setSelected] = useState(
     /** @type {AppointmentMessage | null} */ null,
   );
@@ -615,27 +488,15 @@ export default function AppointmentReview() {
 
   const load = async () => {
     try {
-      const [messagesResult, productsResult, aliasesResult] = await Promise.all(
-        [
-          supabase
-            .from("appointment_messages")
-            .select("*, appointment_message_items(*)")
-            .in("status", ["pending_review", "ready_to_confirm"])
-            .order("received_at", { ascending: false }),
-          supabase.from("products").select("id, name, active").order("name"),
-          supabase
-            .from("product_aliases")
-            .select("product_id, normalized_alias"),
-        ],
-      );
+      const messagesResult = await supabase
+        .from("appointment_messages")
+        .select("*, appointment_message_items(*)")
+        .in("status", ["pending_review", "ready_to_confirm"])
+        .order("received_at", { ascending: false });
       if (messagesResult.error) throw messagesResult.error;
-      if (productsResult.error) throw productsResult.error;
-      if (aliasesResult.error) throw aliasesResult.error;
       const nextMessages =
         /** @type {AppointmentMessage[]} */ messagesResult.data || [];
       setMessages(nextMessages);
-      setProducts(/** @type {Product[]} */ productsResult.data || []);
-      setAliases(/** @type {ProductAlias[]} */ aliasesResult.data || []);
       setSelected(
         (current) =>
           nextMessages.find((message) => message.id === current?.id) ||
@@ -728,7 +589,7 @@ export default function AppointmentReview() {
             Revisar mensagens
           </h1>
           <p className="mt-3 max-w-2xl leading-relaxed text-slate-500">
-            Corrija os dados e vincule os produtos. Ao salvar, os dados completos
+            Corrija os dados do agendamento. Ao salvar, os dados completos
             viram um agendamento; revisões com pendências ficam na fila para
             você corrigir.
           </p>
@@ -745,8 +606,6 @@ export default function AppointmentReview() {
             {selected ? (
               <Editor
                 message={selected}
-                products={products}
-                aliases={aliases}
                 onSaved={load}
                 onConfirmed={load}
               />

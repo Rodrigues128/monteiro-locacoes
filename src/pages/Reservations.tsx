@@ -18,7 +18,7 @@ import AdminWorkspace from "@/components/admin/AdminWorkspace";
 import { Link } from "react-router-dom";
 
 /** @typedef {{ id?: string, name?: string, document_number?: string, phone?: string }} Customer */
-/** @typedef {{ original_name: string, quantity: number, products?: { name?: string } | { name?: string }[] }} ReservationItem */
+/** @typedef {{ original_name: string, quantity: number }} ReservationItem */
 /** @typedef {{ id: string, event_date: string, start_time?: string | null, end_time?: string | null, delivery_date?: string | null, delivery_time?: string | null, pickup_date?: string | null, pickup_time?: string | null, address?: string | null, venue_type?: string | null, notes?: string | null, total_amount?: number | null, amount_paid?: number | null, third_party_cost?: number | null, monitor_cost?: number | null, delivered?: boolean, picked_up?: boolean, status: string, customers?: Customer | Customer[], appointment_items?: ReservationItem[] }} Reservation */
 
 const statusLabels = {
@@ -55,14 +55,6 @@ function getCustomer(reservation) {
   return Array.isArray(reservation.customers)
     ? reservation.customers[0]
     : reservation.customers;
-}
-
-/** @param {ReservationItem} item */
-function getItemName(item) {
-  const product = Array.isArray(item.products)
-    ? item.products[0]
-    : item.products;
-  return product?.name || item.original_name;
 }
 
 function formatDate(value) {
@@ -241,7 +233,7 @@ export default function Reservations() {
       const { data, error } = await supabase
         .from("appointments")
         .select(
-          "id, event_date, start_time, end_time, delivery_date, delivery_time, pickup_date, pickup_time, address, venue_type, notes, total_amount, amount_paid, third_party_cost, monitor_cost, delivered, picked_up, status, customers(name, document_number, phone), appointment_items(quantity, original_name, products(name))",
+          "id, event_date, start_time, end_time, delivery_date, delivery_time, pickup_date, pickup_time, address, venue_type, notes, total_amount, amount_paid, third_party_cost, monitor_cost, delivered, picked_up, status, customers(name, document_number, phone), appointment_items(quantity, original_name)",
         )
         .order("event_date", { ascending: true });
       if (error) throw error;
@@ -297,7 +289,7 @@ export default function Reservations() {
         reservation.address,
         reservation.venue_type,
         reservation.notes,
-        ...(reservation.appointment_items || []).map(getItemName),
+        ...(reservation.appointment_items || []).map((item) => item.original_name),
       ]
         .filter(Boolean)
         .join(" ")
@@ -629,7 +621,7 @@ export default function Reservations() {
                           <div className="flex flex-wrap gap-1.5">
                             {(reservation.appointment_items || []).map((item, index) => (
                               <span key={`${item.original_name}-${index}`} className="rounded-full bg-cyan-50 px-2.5 py-1 text-xs font-bold text-cyan-800">
-                                {item.quantity}× {getItemName(item)}
+                                {item.quantity}× {item.original_name}
                               </span>
                             ))}
                             {!reservation.appointment_items?.length && <span className="text-slate-400">—</span>}

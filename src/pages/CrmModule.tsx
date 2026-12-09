@@ -53,7 +53,7 @@ type Appointment = {
   customers?: Customer | Customer[] | null;
   appointment_items?: {
     quantity: number;
-    products?: { name?: string } | { name?: string }[] | null;
+    original_name: string;
   }[];
 };
 type Quote = {
@@ -1726,7 +1726,7 @@ function StatisticsModule() {
     supabase!
       .from("appointments")
       .select(
-        "id, event_date, total_amount, status, customers(id), appointment_items(quantity, products(name))",
+        "id, event_date, total_amount, status, customers(id), appointment_items(quantity, original_name)",
       )
       .order("event_date", { ascending: false })
       .then(({ data, error }) => {
@@ -1748,20 +1748,17 @@ function StatisticsModule() {
     0,
   );
   const average = confirmed.length ? revenue / confirmed.length : 0;
-  const productCount = new Map<string, number>();
+  const serviceCount = new Map<string, number>();
   confirmed.forEach((appointment) =>
     appointment.appointment_items?.forEach((item) => {
-      const product = Array.isArray(item.products)
-        ? item.products[0]
-        : item.products;
-      const name = product?.name || "Produto sem nome";
-      productCount.set(
+      const name = item.original_name || "Serviço sem nome";
+      serviceCount.set(
         name,
-        (productCount.get(name) || 0) + Number(item.quantity || 1),
+        (serviceCount.get(name) || 0) + Number(item.quantity || 1),
       );
     }),
   );
-  const topProducts = [...productCount.entries()]
+  const topServices = [...serviceCount.entries()]
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5);
   return (
@@ -1801,14 +1798,14 @@ function StatisticsModule() {
             </Panel>
           </div>
           <Panel className="mt-7">
-            <h2 className="font-black">Produtos mais reservados</h2>
+            <h2 className="font-black">Serviços mais reservados</h2>
             <p className="mt-1 text-sm text-slate-500">
               Ranking calculado com base nos itens das reservas confirmadas e
               concluídas.
             </p>
-            {topProducts.length ? (
+            {topServices.length ? (
               <ol className="mt-6 divide-y divide-slate-100">
-                {topProducts.map(([name, quantity], index) => (
+                {topServices.map(([name, quantity], index) => (
                   <li
                     key={name}
                     className="flex items-center justify-between gap-4 py-4"
