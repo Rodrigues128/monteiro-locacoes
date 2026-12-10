@@ -561,7 +561,6 @@ export default function Reservations() {
                     <th className="px-4 py-4">Entrega</th>
                     <th className="px-4 py-4">Retirada</th>
                     <th className="px-4 py-4">Cliente</th>
-                    <th className="px-4 py-4">CPF/CNPJ</th>
                     <th className="px-4 py-4">WhatsApp</th>
                     <th className="px-4 py-4">Endereço / tipo</th>
                     <th className="px-4 py-4">Observações</th>
@@ -597,7 +596,6 @@ export default function Reservations() {
                           <p className="mt-1 text-xs text-slate-500">{formatTime(reservation.pickup_time)}</p>
                         </td>
                         <td className="max-w-48 px-4 py-4 font-bold text-slate-900">{customer?.name || "Cliente não identificado"}</td>
-                        <td className="whitespace-nowrap px-4 py-4 text-slate-600">{customer?.document_number || "—"}</td>
                         <td className="whitespace-nowrap px-4 py-4">
                           {whatsappUrl ? (
                             <a href={whatsappUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 font-bold text-emerald-700 hover:bg-emerald-100" aria-label={`Abrir WhatsApp de ${customer?.name || "cliente"}`}>
