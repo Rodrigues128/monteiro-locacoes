@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   Ban,
-  CheckCircle2,
   ClipboardList,
   Eye,
   Info,
@@ -21,14 +20,7 @@ import { Link } from "react-router-dom";
 
 /** @typedef {{ id?: string, name?: string, document_number?: string, phone?: string }} Customer */
 /** @typedef {{ original_name: string, quantity: number }} ReservationItem */
-/** @typedef {{ id: string, event_date: string, start_time?: string | null, end_time?: string | null, delivery_date?: string | null, delivery_time?: string | null, pickup_date?: string | null, pickup_time?: string | null, address?: string | null, venue_type?: string | null, notes?: string | null, total_amount?: number | null, amount_paid?: number | null, third_party_cost?: number | null, monitor_cost?: number | null, other_cost?: number | null, delivered?: boolean, picked_up?: boolean, status: string, customers?: Customer | Customer[], appointment_items?: ReservationItem[] }} Reservation */
-
-const statusLabels = {
-  confirmed: "Confirmada",
-  completed: "Concluída",
-  cancelled: "Cancelada",
-  draft: "Rascunho",
-};
+/** @typedef {{ id: string, event_date: string, start_time?: string | null, end_time?: string | null, delivery_date?: string | null, delivery_time?: string | null, pickup_date?: string | null, pickup_time?: string | null, address?: string | null, venue_type?: string | null, notes?: string | null, cancellation_reason?: string | null, total_amount?: number | null, amount_paid?: number | null, amount_paid_cash?: number | null, amount_paid_pix?: number | null, amount_paid_other?: number | null, third_party_cost?: number | null, monitor_cost?: number | null, other_cost?: number | null, delivered?: boolean, picked_up?: boolean, status: string, customers?: Customer | Customer[], appointment_items?: ReservationItem[] }} Reservation */
 
 /** @param {string | null | undefined} value */
 function formatTime(value) {
@@ -73,12 +65,28 @@ function getNetAmount(reservation) {
     - Number(reservation.other_cost || 0);
 }
 
+function getTotalPaid(reservation) {
+  return Number(reservation.amount_paid_cash || 0)
+    + Number(reservation.amount_paid_pix || 0)
+    + Number(reservation.amount_paid_other || 0);
+}
+
+function getDerivedStatus(reservation, amountPaid = getTotalPaid(reservation)) {
+  if (reservation.status === "cancelled") return "cancelled";
+  const total = Number(reservation.total_amount);
+  const paid = reservation.total_amount !== null
+    && reservation.total_amount !== undefined
+    && total > 0
+    && amountPaid >= total;
+  return paid && reservation.delivered && reservation.picked_up ? "completed" : "confirmed";
+}
+
 function getReservationColorStatus(reservation) {
   const total = Number(reservation.total_amount);
   const paid = reservation.total_amount !== null
     && reservation.total_amount !== undefined
     && total > 0
-    && Number(reservation.amount_paid || 0) >= total;
+    && getTotalPaid(reservation) >= total;
   const delivered = Boolean(reservation.delivered);
   const pickedUp = Boolean(reservation.picked_up);
 
@@ -103,18 +111,10 @@ function getReservationColorStatus(reservation) {
   return "bg-slate-200/80 hover:bg-slate-300/90";
 }
 
-function StatusConfirmationModal({ action, busy, onCancel, onConfirm }) {
+function CancellationModal({ action, reason, busy, onCancel, onConfirm, onReasonChange }) {
   if (!action) return null;
 
   const customer = getCustomer(action.reservation);
-  const completing = action.status === "completed";
-  const Icon = completing ? CheckCircle2 : Ban;
-  const title = completing
-    ? "Concluir esta reserva?"
-    : "Cancelar esta reserva?";
-  const description = completing
-    ? "O evento será marcado como concluído e continuará disponível no histórico."
-    : "A reserva será cancelada e deixará de aparecer como um evento confirmado.";
 
   return (
     <div
@@ -124,16 +124,14 @@ function StatusConfirmationModal({ action, busy, onCancel, onConfirm }) {
       <section
         role="dialog"
         aria-modal="true"
-        aria-labelledby="reservation-status-title"
+        aria-labelledby="reservation-cancel-title"
         onClick={(event) => event.stopPropagation()}
         className="w-full max-w-lg overflow-hidden rounded-[2rem] bg-white shadow-2xl"
       >
-        <div
-          className={`px-6 py-7 text-white sm:px-8 ${completing ? "bg-gradient-to-br from-emerald-500 to-emerald-700" : "bg-gradient-to-br from-rose-500 to-rose-700"}`}
-        >
+        <div className="bg-gradient-to-br from-rose-500 to-rose-700 px-6 py-7 text-white sm:px-8">
           <div className="flex items-start justify-between gap-4">
             <span className="grid h-12 w-12 place-items-center rounded-2xl bg-white/20">
-              <Icon size={24} />
+              <Ban size={24} />
             </span>
             <button
               type="button"
@@ -146,16 +144,16 @@ function StatusConfirmationModal({ action, busy, onCancel, onConfirm }) {
             </button>
           </div>
           <p className="mt-5 text-xs font-black uppercase tracking-[.18em] text-white/75">
-            Atualizar reserva
+            Cancelamento
           </p>
           <h2
-            id="reservation-status-title"
+            id="reservation-cancel-title"
             className="mt-2 text-3xl font-black tracking-[-.04em]"
           >
-            {title}
+            Cancelar esta reserva?
           </h2>
           <p className="mt-3 text-sm leading-relaxed text-white/85">
-            {description}
+            Ela ficará no filtro “Canceladas”. Os valores recebidos serão mantidos no histórico.
           </p>
         </div>
         <div className="space-y-5 p-6 sm:p-8">
@@ -173,13 +171,13 @@ function StatusConfirmationModal({ action, busy, onCancel, onConfirm }) {
               · {action.reservation.appointment_items?.length || 0} produtos
             </p>
           </div>
-          {!completing && (
-            <div className="flex gap-3 rounded-2xl border border-rose-100 bg-rose-50 p-4 text-sm leading-relaxed text-rose-800">
-              <TriangleAlert className="mt-0.5 shrink-0" size={18} /> Esta ação
-              altera o status da reserva. Você poderá consultá-la no histórico
-              depois.
-            </div>
-          )}
+          <label className="block text-sm font-bold text-slate-700">
+            Motivo do cancelamento
+            <textarea required minLength={3} rows={3} value={reason} onChange={(event) => onReasonChange(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" placeholder="Ex.: cliente desistiu, evento adiado..." />
+          </label>
+          <div className="flex gap-3 rounded-2xl border border-rose-100 bg-rose-50 p-4 text-sm leading-relaxed text-rose-800">
+            <TriangleAlert className="mt-0.5 shrink-0" size={18} /> O motivo ficará registrado para consulta. Nenhum valor recebido será apagado.
+          </div>
           <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <button
               type="button"
@@ -193,18 +191,14 @@ function StatusConfirmationModal({ action, busy, onCancel, onConfirm }) {
               type="button"
               disabled={busy}
               onClick={onConfirm}
-              className={`inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-bold text-white transition disabled:opacity-60 ${completing ? "bg-slate-950 hover:bg-slate-800" : "bg-rose-600 hover:bg-rose-700"}`}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-rose-700 disabled:opacity-60"
             >
               {busy ? (
                 <LoaderCircle className="animate-spin" size={17} />
               ) : (
-                <Icon size={17} />
+                <Ban size={17} />
               )}
-              {busy
-                ? "Atualizando..."
-                : completing
-                  ? "Concluir reserva"
-                  : "Cancelar reserva"}
+              {busy ? "Cancelando..." : "Confirmar cancelamento"}
             </button>
           </div>
         </div>
@@ -221,9 +215,15 @@ export default function Reservations() {
   );
   const [statusFilter, setStatusFilter] = useState("all");
   const [query, setQuery] = useState("");
+  const [selectedMonth, setSelectedMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  });
+  const [selectedEventDate, setSelectedEventDate] = useState("");
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [pendingAction, setPendingAction] = useState(null);
+  const [cancellationReason, setCancellationReason] = useState("");
   const [statusBusy, setStatusBusy] = useState(false);
   const [editingReservation, setEditingReservation] = useState(null);
   const [financialDetailsReservation, setFinancialDetailsReservation] = useState(null);
@@ -251,7 +251,7 @@ export default function Reservations() {
       const { data, error } = await supabase
         .from("appointments")
         .select(
-          "id, event_date, start_time, end_time, delivery_date, delivery_time, pickup_date, pickup_time, address, venue_type, notes, total_amount, amount_paid, third_party_cost, monitor_cost, other_cost, delivered, picked_up, status, customers(name, document_number, phone), appointment_items(quantity, original_name)",
+          "id, event_date, start_time, end_time, delivery_date, delivery_time, pickup_date, pickup_time, address, venue_type, notes, cancellation_reason, cancelled_at, total_amount, amount_paid, amount_paid_cash, amount_paid_pix, amount_paid_other, third_party_cost, monitor_cost, other_cost, delivered, picked_up, status, customers(name, document_number, phone), appointment_items(quantity, original_name)",
         )
         .order("event_date", { ascending: true });
       if (error) throw error;
@@ -298,8 +298,11 @@ export default function Reservations() {
     const normalizedQuery = query.trim().toLocaleLowerCase("pt-BR");
     return reservations.filter((reservation) => {
       const customer = getCustomer(reservation);
-      const matchesStatus =
-        statusFilter === "all" || reservation.status === statusFilter;
+      const matchesStatus = statusFilter === "all"
+        || getDerivedStatus(reservation) === statusFilter;
+      const matchesDate = selectedEventDate
+        ? reservation.event_date === selectedEventDate
+        : reservation.event_date.startsWith(selectedMonth);
       const haystack = [
         customer?.name,
         customer?.document_number,
@@ -307,6 +310,7 @@ export default function Reservations() {
         reservation.address,
         reservation.venue_type,
         reservation.notes,
+        reservation.cancellation_reason,
         ...(reservation.appointment_items || []).map((item) => item.original_name),
       ]
         .filter(Boolean)
@@ -314,27 +318,40 @@ export default function Reservations() {
         .toLocaleLowerCase("pt-BR");
       return (
         matchesStatus &&
+        matchesDate &&
         (!normalizedQuery || haystack.includes(normalizedQuery))
       );
-    });
-  }, [query, reservations, statusFilter]);
+    }).sort((a, b) => a.event_date.localeCompare(b.event_date)
+      || (a.start_time || "").localeCompare(b.start_time || ""));
+  }, [query, reservations, selectedEventDate, selectedMonth, statusFilter]);
 
-  const performStatusUpdate = async (reservation, status) => {
-    const label = statusLabels[status] || status;
+  const performCancellation = async () => {
+    if (!pendingAction?.reservation || cancellationReason.trim().length < 3) {
+      setNotice("Informe o motivo do cancelamento.");
+      return;
+    }
     setStatusBusy(true);
+    setNotice("");
     try {
       const { error } = await supabase
         .from("appointments")
-        .update({ status })
-        .eq("id", reservation.id);
+        .update({
+          status: "cancelled",
+          cancellation_reason: cancellationReason.trim(),
+          cancelled_at: new Date().toISOString(),
+        })
+        .eq("id", pendingAction.reservation.id);
       if (error) throw error;
-      setNotice(`Reserva marcada como ${label.toLocaleLowerCase("pt-BR")}.`);
-      load();
+      setPendingAction(null);
+      setCancellationReason("");
+      setEditingReservation(null);
+      setEditData(null);
+      await load();
+      setNotice("Reserva cancelada; motivo e recebimentos foram mantidos no histórico.");
     } catch (error) {
-      setNotice(`Não foi possível atualizar o status: ${error.message}`);
+      setNotice(`Não foi possível cancelar a reserva: ${error.message}`);
     } finally {
       setStatusBusy(false);
-      setPendingAction(null);
     }
   };
 
@@ -353,7 +370,9 @@ export default function Reservations() {
         reservation.total_amount === null || reservation.total_amount === undefined
           ? ""
           : String(reservation.total_amount),
-      amount_paid: String(reservation.amount_paid ?? 0),
+      amount_paid_cash: String(reservation.amount_paid_cash ?? 0),
+      amount_paid_pix: String(reservation.amount_paid_pix ?? 0),
+      amount_paid_other: String(reservation.amount_paid_other ?? 0),
       third_party_cost: String(reservation.third_party_cost ?? 0),
       monitor_cost: String(reservation.monitor_cost ?? 0),
       other_cost: String(reservation.other_cost ?? 0),
@@ -363,12 +382,15 @@ export default function Reservations() {
   const saveOperationalDetails = async (event) => {
     event.preventDefault();
     if (!editingReservation || !editData) return;
-    const amountPaid = Number(editData.amount_paid || 0);
+    const amountPaidCash = Number(editData.amount_paid_cash || 0);
+    const amountPaidPix = Number(editData.amount_paid_pix || 0);
+    const amountPaidOther = Number(editData.amount_paid_other || 0);
+    const amountPaid = amountPaidCash + amountPaidPix + amountPaidOther;
     const totalAmount = editData.total_amount === "" ? null : Number(editData.total_amount);
     const thirdPartyCost = Number(editData.third_party_cost || 0);
     const monitorCost = Number(editData.monitor_cost || 0);
     const otherCost = Number(editData.other_cost || 0);
-    if (!Number.isFinite(amountPaid) || amountPaid < 0 || (totalAmount !== null && (!Number.isFinite(totalAmount) || totalAmount < 0)) || !Number.isFinite(thirdPartyCost) || thirdPartyCost < 0 || !Number.isFinite(monitorCost) || monitorCost < 0 || !Number.isFinite(otherCost) || otherCost < 0) {
+    if (![amountPaidCash, amountPaidPix, amountPaidOther].every((amount) => Number.isFinite(amount) && amount >= 0) || (totalAmount !== null && (!Number.isFinite(totalAmount) || totalAmount < 0)) || !Number.isFinite(thirdPartyCost) || thirdPartyCost < 0 || !Number.isFinite(monitorCost) || monitorCost < 0 || !Number.isFinite(otherCost) || otherCost < 0) {
       setNotice("Informe valores válidos e iguais ou maiores que zero.");
       return;
     }
@@ -388,9 +410,13 @@ export default function Reservations() {
           notes: editData.notes.trim() || null,
           total_amount: totalAmount,
           amount_paid: amountPaid,
+          amount_paid_cash: amountPaidCash,
+          amount_paid_pix: amountPaidPix,
+          amount_paid_other: amountPaidOther,
           third_party_cost: thirdPartyCost,
           monitor_cost: monitorCost,
           other_cost: otherCost,
+          status: getDerivedStatus({ ...editingReservation, total_amount: totalAmount }, amountPaid),
         })
         .eq("id", editingReservation.id);
       if (error) throw error;
@@ -414,14 +440,16 @@ export default function Reservations() {
         field === "picked_up" && nextValue
           ? { [field]: nextValue, delivered: true }
           : { [field]: nextValue };
+      const updatedReservation = { ...reservation, ...updates };
+      const status = getDerivedStatus(updatedReservation);
       const { error } = await supabase
         .from("appointments")
-        .update(updates)
+        .update({ ...updates, status })
         .eq("id", reservation.id);
       if (error) throw error;
       setReservations((current) =>
         current.map((item) =>
-          item.id === reservation.id ? { ...item, ...updates } : item,
+          item.id === reservation.id ? { ...item, ...updates, status } : item,
         ),
       );
       setNotice(
@@ -512,7 +540,7 @@ export default function Reservations() {
             <p className="mt-1 text-2xl font-black">
               {
                 reservations.filter(
-                  (reservation) => reservation.status === "confirmed",
+                  (reservation) => getDerivedStatus(reservation) === "confirmed",
                 ).length
               }
             </p>
@@ -549,6 +577,18 @@ export default function Reservations() {
                 </button>
               ))}
             </div>
+          </div>
+          <div className="mt-3 flex flex-wrap items-end gap-3">
+            <label className="text-xs font-bold text-slate-500">
+              Mês das reservas
+              <input type="month" value={selectedMonth} onChange={(event) => { setSelectedMonth(event.target.value); setSelectedEventDate(""); }} className="mt-1 block rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700" />
+            </label>
+            <label className="text-xs font-bold text-slate-500">
+              Filtrar por dia
+              <input type="date" value={selectedEventDate} onChange={(event) => setSelectedEventDate(event.target.value)} className="mt-1 block rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700" />
+            </label>
+            {selectedEventDate && <button type="button" onClick={() => setSelectedEventDate("")} className="rounded-xl px-3 py-2 text-sm font-bold text-[#008fc0] hover:bg-cyan-50">Limpar dia</button>}
+            <p className="pb-2 text-xs text-slate-500">{selectedEventDate ? `Exibindo reservas de ${formatDate(selectedEventDate)}` : "Sem dia selecionado: exibindo o mês inteiro, inclusive concluídas."}</p>
           </div>
           <div className="group relative mt-3 flex justify-end">
             <button
@@ -623,6 +663,7 @@ export default function Reservations() {
                     <th className="px-4 py-4">Observações</th>
                     <th className="px-4 py-4">Serviços</th>
                     <th className="px-4 py-4">Valor líquido</th>
+                    <th className="px-4 py-4">Pagamento</th>
                     <th className="px-4 py-4">Entregue</th>
                     <th className="px-4 py-4">Retirado</th>
                     <th className="px-4 py-4">Ações</th>
@@ -632,7 +673,6 @@ export default function Reservations() {
                   {filteredReservations.map((reservation) => {
                     const customer = getCustomer(reservation);
                     const whatsappUrl = getWhatsAppUrl(customer?.phone);
-                    const canComplete = reservation.status === "confirmed";
                     const colorStatus = getReservationColorStatus(reservation);
                     return (
                       <tr key={reservation.id} className={`align-top transition-colors ${colorStatus}`}>
@@ -662,7 +702,7 @@ export default function Reservations() {
                           <p className="font-medium text-slate-700">{reservation.address || "Endereço não informado"}</p>
                           <p className="mt-1 text-xs text-slate-500">{reservation.venue_type || "Tipo não informado"}</p>
                         </td>
-                        <td className="max-w-56 whitespace-normal px-4 py-4 text-slate-600">{reservation.notes || "—"}</td>
+                        <td className="max-w-56 whitespace-normal px-4 py-4 text-slate-600">{reservation.notes || "—"}{reservation.cancellation_reason && <p className="mt-2 text-xs font-semibold text-rose-700">Cancelamento: {reservation.cancellation_reason}</p>}</td>
                         <td className="max-w-64 whitespace-normal px-4 py-4">
                           <div className="flex flex-wrap gap-1.5">
                             {(reservation.appointment_items || []).map((item, index) => (
@@ -689,6 +729,13 @@ export default function Reservations() {
                             </button>
                           </div>
                         </td>
+                        <td className="whitespace-nowrap px-4 py-4">
+                          <p className="font-black text-slate-900">{formatMoney(getTotalPaid(reservation))}</p>
+                          <span className={`mt-2 inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${Number(reservation.total_amount) > 0 && getTotalPaid(reservation) >= Number(reservation.total_amount) ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"}`}>
+                            {Number(reservation.total_amount) > 0 && getTotalPaid(reservation) >= Number(reservation.total_amount) ? "Pago" : "Pendente"}
+                          </span>
+                          {reservation.total_amount !== null && reservation.total_amount !== undefined && <p className="mt-2 text-xs text-slate-600">Falta: {formatMoney(Math.max(0, Number(reservation.total_amount) - getTotalPaid(reservation)))}</p>}
+                        </td>
                         <td className="px-4 py-4">
                           <button type="button" disabled={trackingBusyId === reservation.id} onClick={() => toggleTrackingStatus(reservation, "delivered", "Entrega realizada")} aria-pressed={Boolean(reservation.delivered)} className={`rounded-xl px-3 py-2 text-xs font-bold disabled:opacity-50 ${reservation.delivered ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
                             {reservation.delivered ? "Sim" : "Não"}
@@ -704,8 +751,6 @@ export default function Reservations() {
                             <button type="button" onClick={() => openEditor(reservation)} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">
                               <Pencil size={14} /> Editar
                             </button>
-                            {canComplete && <button type="button" onClick={() => setPendingAction({ reservation, status: "completed" })} className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700"><CheckCircle2 size={14} /> Concluir</button>}
-                            {reservation.status === "confirmed" && <button type="button" onClick={() => setPendingAction({ reservation, status: "cancelled" })} className="text-xs font-bold text-rose-600">Cancelar</button>}
                           </div>
                         </td>
                       </tr>
@@ -714,17 +759,17 @@ export default function Reservations() {
                 </tbody>
               </table>
             </div>
-            <p className="border-t border-slate-100 px-4 py-3 text-xs font-medium text-slate-500">Deslize horizontalmente para ver todas as colunas. Clique no olho para ver o cálculo do valor líquido ou em “Editar” para alterar horários, observações e valores.</p>
+            <p className="border-t border-slate-100 px-4 py-3 text-xs font-medium text-slate-500">Deslize horizontalmente para ver todas as colunas. Clique no olho para ver a composição financeira ou em “Editar” para alterar horários, recebimentos e gastos.</p>
           </div>
         )}
       </div>
-      <StatusConfirmationModal
+      <CancellationModal
         action={pendingAction}
+        reason={cancellationReason}
         busy={statusBusy}
-        onCancel={() => setPendingAction(null)}
-        onConfirm={() =>
-          performStatusUpdate(pendingAction.reservation, pendingAction.status)
-        }
+        onCancel={() => { setPendingAction(null); setCancellationReason(""); }}
+        onReasonChange={setCancellationReason}
+        onConfirm={performCancellation}
       />
       {financialDetailsReservation && (
         <div
@@ -762,12 +807,15 @@ export default function Reservations() {
               </div>
               <div className="flex justify-between gap-4 px-4 py-2">
                 <dt className="text-slate-600">Valor pago</dt>
-                <dd className="font-semibold text-slate-800">{formatMoney(financialDetailsReservation.amount_paid || 0)}</dd>
+                <dd className="font-semibold text-slate-800">{formatMoney(getTotalPaid(financialDetailsReservation))}</dd>
               </div>
+              <div className="flex justify-between gap-4 px-4 py-2"><dt className="text-slate-600">Em dinheiro</dt><dd className="font-semibold text-slate-800">{formatMoney(financialDetailsReservation.amount_paid_cash || 0)}</dd></div>
+              <div className="flex justify-between gap-4 px-4 py-2"><dt className="text-slate-600">Em Pix</dt><dd className="font-semibold text-slate-800">{formatMoney(financialDetailsReservation.amount_paid_pix || 0)}</dd></div>
+              {Number(financialDetailsReservation.amount_paid_other || 0) > 0 && <div className="flex justify-between gap-4 px-4 py-2"><dt className="text-slate-600">Outro meio / pagamento antigo sem classificação</dt><dd className="font-semibold text-slate-800">{formatMoney(financialDetailsReservation.amount_paid_other || 0)}</dd></div>}
               {financialDetailsReservation.total_amount !== null && financialDetailsReservation.total_amount !== undefined && (
                 <div className="flex justify-between gap-4 px-4 py-2">
                   <dt className="text-slate-600">Saldo a receber</dt>
-                  <dd className="font-semibold text-slate-800">{formatMoney(Math.max(0, Number(financialDetailsReservation.total_amount) - Number(financialDetailsReservation.amount_paid || 0)))}</dd>
+                  <dd className="font-semibold text-slate-800">{formatMoney(Math.max(0, Number(financialDetailsReservation.total_amount) - getTotalPaid(financialDetailsReservation)))}</dd>
                 </div>
               )}
               <div className="flex justify-between gap-4 px-4 py-2">
@@ -814,11 +862,20 @@ export default function Reservations() {
                 <label className="text-sm font-bold text-slate-700 sm:col-span-2">Endereço<input type="text" value={editData.address} onChange={(event) => setEditData({ ...editData, address: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
                 <label className="text-sm font-bold text-slate-700 sm:col-span-2">Tipo de endereço<input type="text" value={editData.venue_type} onChange={(event) => setEditData({ ...editData, venue_type: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" placeholder="Ex.: residência, salão ou área rural" /></label>
                 <label className="text-sm font-bold text-slate-700">Valor total (R$)<input type="number" min="0" step="0.01" value={editData.total_amount} onChange={(event) => setEditData({ ...editData, total_amount: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
-                <label className="text-sm font-bold text-slate-700">Sinal / valor já pago (R$)<input type="number" min="0" step="0.01" value={editData.amount_paid} onChange={(event) => setEditData({ ...editData, amount_paid: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
+                <label className="text-sm font-bold text-slate-700">Recebido em dinheiro (R$)<input type="number" min="0" step="0.01" value={editData.amount_paid_cash} onChange={(event) => setEditData({ ...editData, amount_paid_cash: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
+                <label className="text-sm font-bold text-slate-700">Recebido em Pix (R$)<input type="number" min="0" step="0.01" value={editData.amount_paid_pix} onChange={(event) => setEditData({ ...editData, amount_paid_pix: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
+                <label className="text-sm font-bold text-slate-700">Outro meio / pagamento antigo sem classificação (R$)<input type="number" min="0" step="0.01" value={editData.amount_paid_other} onChange={(event) => setEditData({ ...editData, amount_paid_other: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
                 <label className="text-sm font-bold text-slate-700">Gasto com terceiro (R$)<input type="number" min="0" step="0.01" value={editData.third_party_cost} onChange={(event) => setEditData({ ...editData, third_party_cost: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
                 <label className="text-sm font-bold text-slate-700">Gasto com monitor (R$)<input type="number" min="0" step="0.01" value={editData.monitor_cost} onChange={(event) => setEditData({ ...editData, monitor_cost: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
                 <label className="text-sm font-bold text-slate-700">Outros gastos (R$)<input type="number" min="0" step="0.01" value={editData.other_cost} onChange={(event) => setEditData({ ...editData, other_cost: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
               </div>
+              {getDerivedStatus(editingReservation) === "confirmed" && (
+                <section className="rounded-2xl border border-rose-200 bg-rose-50 p-4">
+                  <h3 className="font-black text-rose-800">Cancelar esta reserva</h3>
+                  <p className="mt-1 text-sm text-rose-700">O cancelamento exige um motivo e mantém os pagamentos registrados no histórico.</p>
+                  <button type="button" disabled={editBusy} onClick={() => { setCancellationReason(""); setPendingAction({ reservation: editingReservation }); }} className="mt-3 rounded-xl border border-rose-300 px-4 py-2 text-sm font-bold text-rose-700 hover:bg-rose-100">Iniciar cancelamento</button>
+                </section>
+              )}
               <label className="block text-sm font-bold text-slate-700">Observações<textarea rows={4} value={editData.notes} onChange={(event) => setEditData({ ...editData, notes: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" placeholder="Instruções para entrega, retirada ou montagem" /></label>
               <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
                 <button type="button" disabled={editBusy} onClick={() => { setEditingReservation(null); setEditData(null); }} className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-bold text-slate-600">Cancelar</button>
