@@ -83,24 +83,24 @@ function getReservationColorStatus(reservation) {
   const pickedUp = Boolean(reservation.picked_up);
 
   if (pickedUp && !delivered) {
-    return "bg-violet-100/70 hover:bg-violet-200/70";
+    return "bg-violet-200/60 hover:bg-violet-300/70";
   }
   if (paid && delivered && pickedUp) {
-    return "bg-sky-100/70 hover:bg-sky-200/70";
+    return "bg-sky-200/60 hover:bg-sky-300/70";
   }
   if (!paid && delivered && pickedUp) {
-    return "bg-red-100/70 hover:bg-red-200/70";
+    return "bg-rose-200/60 hover:bg-rose-300/70";
   }
   if (paid && delivered) {
-    return "bg-amber-100/70 hover:bg-amber-200/70";
+    return "bg-amber-200/60 hover:bg-amber-300/70";
   }
   if (delivered) {
-    return "bg-orange-100/70 hover:bg-orange-200/70";
+    return "bg-orange-200/60 hover:bg-orange-300/70";
   }
   if (paid) {
-    return "bg-emerald-100/70 hover:bg-emerald-200/70";
+    return "bg-emerald-200/60 hover:bg-emerald-300/70";
   }
-  return "bg-slate-100/80 hover:bg-slate-200/80";
+  return "bg-slate-200/60 hover:bg-slate-300/70";
 }
 
 function StatusConfirmationModal({ action, busy, onCancel, onConfirm }) {
