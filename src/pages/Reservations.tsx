@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Eye,
+  Info,
   LoaderCircle,
   MessageCircle,
   Pencil,
@@ -82,24 +83,24 @@ function getReservationColorStatus(reservation) {
   const pickedUp = Boolean(reservation.picked_up);
 
   if (pickedUp && !delivered) {
-    return "bg-violet-50/70 hover:bg-violet-100/70";
+    return "bg-violet-100/70 hover:bg-violet-200/70";
   }
   if (paid && delivered && pickedUp) {
-    return "bg-sky-50/70 hover:bg-sky-100/70";
+    return "bg-sky-100/70 hover:bg-sky-200/70";
   }
   if (!paid && delivered && pickedUp) {
-    return "bg-red-50/70 hover:bg-red-100/70";
+    return "bg-red-100/70 hover:bg-red-200/70";
   }
   if (paid && delivered) {
-    return "bg-amber-50/70 hover:bg-amber-100/70";
+    return "bg-amber-100/70 hover:bg-amber-200/70";
   }
   if (delivered) {
-    return "bg-orange-50/70 hover:bg-orange-100/70";
+    return "bg-orange-100/70 hover:bg-orange-200/70";
   }
   if (paid) {
-    return "bg-emerald-50/70 hover:bg-emerald-100/70";
+    return "bg-emerald-100/70 hover:bg-emerald-200/70";
   }
-  return "bg-slate-50/80 hover:bg-slate-100/80";
+  return "bg-slate-100/80 hover:bg-slate-200/80";
 }
 
 function StatusConfirmationModal({ action, busy, onCancel, onConfirm }) {
@@ -549,20 +550,38 @@ export default function Reservations() {
               ))}
             </div>
           </div>
-          <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-bold" aria-label="Legenda das cores das reservas">
-            {[
-              ["bg-slate-200 text-slate-700", "Cinza · pendente"],
-              ["bg-emerald-100 text-emerald-800", "Verde · pago, aguardando entrega"],
-              ["bg-amber-100 text-amber-800", "Amarelo · aguardando retirada"],
-              ["bg-orange-100 text-orange-800", "Laranja · pagamento pendente"],
-              ["bg-red-100 text-red-800", "Vermelho · pagamento em atraso"],
-              ["bg-sky-100 text-sky-800", "Azul · concluída"],
-              ["bg-violet-100 text-violet-800", "Roxo · dados inconsistentes"],
-            ].map(([className, label]) => (
-              <span key={label} className={`rounded-full px-2.5 py-1 ${className}`}>
-                {label}
-              </span>
-            ))}
+          <div className="group relative mt-3 flex justify-end">
+            <button
+              type="button"
+              aria-label="Informações sobre as cores das reservas"
+              aria-describedby="reservation-color-tooltip"
+              className="grid h-9 w-9 place-items-center rounded-full border border-slate-200 bg-white text-slate-500 transition hover:border-cyan-200 hover:bg-cyan-50 hover:text-[#008fc0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+            >
+              <Info size={18} />
+            </button>
+            <div
+              id="reservation-color-tooltip"
+              role="tooltip"
+              className="pointer-events-none absolute right-0 top-full z-50 mt-2 w-[min(23rem,calc(100vw-2rem))] translate-y-1 rounded-2xl border border-slate-200 bg-white p-4 opacity-0 shadow-xl transition-all group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:translate-y-0 group-focus-within:opacity-100"
+            >
+              <p className="text-xs font-black uppercase tracking-wide text-slate-500">Significado das cores</p>
+              <ul className="mt-3 space-y-2 text-xs font-semibold text-slate-700">
+                {[
+                  ["bg-slate-400", "Cinza", "Não pago, não entregue nem retirado"],
+                  ["bg-emerald-500", "Verde", "Pago; aguardando entrega"],
+                  ["bg-amber-400", "Amarelo", "Pago e entregue; aguardando retirada"],
+                  ["bg-orange-500", "Laranja", "Entregue sem pagamento; aguardando retirada"],
+                  ["bg-red-500", "Vermelho", "Entregue e retirado; pagamento pendente"],
+                  ["bg-sky-500", "Azul", "Pago, entregue e retirado"],
+                  ["bg-violet-500", "Roxo", "Retirada marcada sem entrega"],
+                ].map(([dotClass, color, meaning]) => (
+                  <li key={color} className="flex items-start gap-2">
+                    <span className={`mt-0.5 h-2.5 w-2.5 shrink-0 rounded-full ${dotClass}`} />
+                    <span><strong>{color}:</strong> {meaning}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         </section>
 
