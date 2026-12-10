@@ -25,6 +25,7 @@ import AdminWorkspace from "@/components/admin/AdminWorkspace";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { adminSupabase as supabase } from "@/lib/adminApi";
 import { renderQuotePdf } from "@/lib/quotePdf";
+import { formatPersonName } from "@/lib/appointmentParser";
 
 export type CrmModuleKey =
   | "customers"
@@ -447,7 +448,7 @@ function CustomersModule() {
     const data = new FormData(form);
     try {
       const customerData = {
-        name: String(data.get("name") || "").trim(),
+        name: formatPersonName(String(data.get("name") || "")),
         document_number:
           String(data.get("document_number") || "").replace(/\D/g, "") ||
           null,

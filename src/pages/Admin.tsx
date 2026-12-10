@@ -42,16 +42,6 @@ const imageExtensions = {
   "image/webp": "webp",
 };
 const maxImageSize = 5 * 1024 * 1024;
-const productCategories = [
-  "Infláveis",
-  "Brinquedos",
-  "Jogos",
-  "Doces",
-  "Decoração",
-  "Estrutura",
-  "Serviços",
-];
-
 function getInitialTab() {
   const tab = new URLSearchParams(window.location.search).get("tab");
   return tab === "products" || tab === "gallery" ? tab : "overview";
@@ -373,30 +363,53 @@ function ProductForm(
   );
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [categoryOptions, setCategoryOptions] = useState(productCategories);
+  const [categoryOptions, setCategoryOptions] = useState([]);
+  const [newCategory, setNewCategory] = useState("");
+  const [categoryBusy, setCategoryBusy] = useState(false);
+  const [categoryError, setCategoryError] = useState("");
   const formRef = useRef(null);
   const field = (key, value) =>
     setForm((current) => ({ ...current, [key]: value }));
   useEffect(() => {
-    const categoryField = formRef.current
-      ?.querySelectorAll("label")[1]
-      ?.querySelector("input");
-    categoryField?.setAttribute("list", "product-category-list");
-    categoryField?.setAttribute(
-      "placeholder",
-      "Escolha ou digite uma categoria",
-    );
     supabase
-      ?.from("products")
-      .select("category")
-      .then(({ data }) => {
-        const savedCategories =
-          data?.map((item) => item.category).filter(Boolean) || [];
-        setCategoryOptions([
-          ...new Set([...productCategories, ...savedCategories]),
-        ]);
+      ?.from("product_categories")
+      .select("name")
+      .order("name")
+      .then(({ data, error }) => {
+        if (error) {
+          setCategoryError(`Não foi possível carregar categorias: ${error.message}`);
+          return;
+        }
+        setCategoryOptions(data?.map((item) => item.name) || []);
       });
   }, []);
+  const addCategory = async () => {
+    const name = newCategory.trim();
+    if (!name) return;
+    const existing = categoryOptions.find((item) => item.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR"));
+    if (existing) {
+      field("category", existing);
+      setNewCategory("");
+      return;
+    }
+    setCategoryBusy(true);
+    setCategoryError("");
+    try {
+      const { data, error } = await supabase
+        .from("product_categories")
+        .insert({ name })
+        .select("name")
+        .single();
+      if (error) throw error;
+      setCategoryOptions((current) => [...current, data.name].sort((a, b) => a.localeCompare(b, "pt-BR")));
+      field("category", data.name);
+      setNewCategory("");
+    } catch (error) {
+      setCategoryError(`Não foi possível adicionar a categoria: ${error.message}`);
+    } finally {
+      setCategoryBusy(false);
+    }
+  };
   const save = async (event) => {
     event.preventDefault();
     setBusy(true);
@@ -474,7 +487,20 @@ function ProductForm(
             ["recommended_age", "Idade recomendada (opcional)"],
             ["size", "Tamanho / medidas"],
             ["capacity", "Capacidade"],
-          ].map(([key, label]) => (
+          ].map(([key, label]) => key === "category" ? (
+            <label key={key} className="text-sm font-bold text-slate-700">
+              {label}
+              <select required value={form.category} onChange={(event) => field("category", event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none focus:border-[#00BFFF] focus:bg-white">
+                <option value="">Selecione uma categoria</option>
+                {categoryOptions.map((category) => <option key={category} value={category}>{category}</option>)}
+              </select>
+              <div className="mt-2 flex gap-2">
+                <input value={newCategory} onChange={(event) => setNewCategory(event.target.value)} placeholder="Nova categoria" className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium" />
+                <button type="button" disabled={categoryBusy || !newCategory.trim()} onClick={addCategory} className="shrink-0 rounded-xl bg-slate-950 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">{categoryBusy ? "Adicionando..." : "Adicionar"}</button>
+              </div>
+              {categoryError && <span className="mt-1 block text-xs font-semibold text-rose-600">{categoryError}</span>}
+            </label>
+          ) : (
             <label key={key} className="text-sm font-bold text-slate-700">
               {label}
               <input
@@ -569,11 +595,6 @@ function ProductForm(
           </button>
         </footer>
       </form>
-      <datalist id="product-category-list">
-        {categoryOptions.map((category) => (
-          <option key={category} value={category} />
-        ))}
-      </datalist>
     </div>
   );
 }

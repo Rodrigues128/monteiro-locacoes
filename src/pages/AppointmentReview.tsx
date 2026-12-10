@@ -4,10 +4,13 @@ import {
   ClipboardList,
   ExternalLink,
   LoaderCircle,
+  Plus,
   Save,
+  Trash2,
   TriangleAlert,
 } from "lucide-react";
 import { reviewIssues } from "@/lib/appointmentMatching";
+import { formatPersonName as formatName, normalizeText } from "@/lib/appointmentParser";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { adminSupabase as supabase } from "@/lib/adminApi";
 import AdminWorkspace from "@/components/admin/AdminWorkspace";
@@ -16,7 +19,7 @@ import { Link } from "react-router-dom";
 /** @typedef {{ name?: string, document_number?: string, phone?: string, phone_numbers?: string[] }} ClientData */
 /** @typedef {{ date?: string, start_time?: string, end_time?: string, delivery_time?: string, pickup_time?: string, address?: string, venue_type?: string }} EventData */
 /** @typedef {{ client?: ClientData, event?: EventData, total_amount?: number | null }} AppointmentDraft */
-/** @typedef {{ id: string, original_name: string, product_id: string | null, match_type: string, confidence: number | null, needs_review: boolean, quantity?: number }} MessageItem */
+/** @typedef {{ id: string, original_name: string, normalized_name?: string, product_id: string | null, match_type: string, confidence: number | null, needs_review: boolean, quantity?: number }} MessageItem */
 /** @typedef {{ id: string, status: string, original_text: string, extracted_data: AppointmentDraft, appointment_message_items: MessageItem[] }} AppointmentMessage */
 
 type FieldProps = {
@@ -34,13 +37,6 @@ function formatMoney(value?: number | null) {
     style: "currency",
     currency: "BRL",
   }).format(value || 0);
-}
-
-function formatName(value?: string) {
-  return (value || "")
-    .trim()
-    .toLocaleLowerCase("pt-BR")
-    .replace(/(^|\s|[-'])\p{L}/gu, (letter) => letter.toLocaleUpperCase("pt-BR"));
 }
 
 function formatDocument(value?: string) {
@@ -226,12 +222,31 @@ function Editor(
   );
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [products, setProducts] = useState<{ id: string; name: string }[]>([]);
+  const [newServiceName, setNewServiceName] = useState("");
+  const [newServiceQuantity, setNewServiceQuantity] = useState("1");
+  const [removedItemIds, setRemovedItemIds] = useState<string[]>([]);
 
   useEffect(() => {
     setDraft(formatReviewDraft(message.extracted_data));
     setItems(message.appointment_message_items || []);
     setNotice("");
+    setNewServiceName("");
+    setNewServiceQuantity("1");
+    setRemovedItemIds([]);
   }, [message]);
+
+  useEffect(() => {
+    supabase
+      ?.from("products")
+      .select("id, name")
+      .eq("active", true)
+      .order("name")
+      .then(({ data, error }) => {
+        if (error) setNotice(`Não foi possível carregar o catálogo: ${error.message}`);
+        else setProducts(data || []);
+      });
+  }, []);
 
   const issues = useMemo(() => reviewIssues(draft, items), [draft, items]);
 
@@ -249,31 +264,89 @@ function Editor(
     );
   };
 
+  const changeService = (id: string, field: string, value: string) => {
+    setItems((current) => current.map((item) => {
+      if (item.id !== id) return item;
+      if (field === "product_id") {
+        const product = products.find((entry) => entry.id === value);
+        return {
+          ...item,
+          product_id: product?.id || null,
+          original_name: product?.name || item.original_name,
+          normalized_name: normalizeText(product?.name || item.original_name),
+          match_type: "manual",
+          needs_review: false,
+        };
+      }
+      return {
+        ...item,
+        original_name: value,
+        normalized_name: normalizeText(value),
+        product_id: null,
+        match_type: "manual",
+        needs_review: false,
+      };
+    }));
+  };
+
+  const addManualService = () => {
+    const name = newServiceName.trim();
+    if (!name) return;
+    setItems((current) => [...current, {
+      id: `new:${crypto.randomUUID()}`,
+      original_name: name,
+      normalized_name: normalizeText(name),
+      product_id: null,
+      match_type: "manual",
+      confidence: null,
+      needs_review: false,
+      quantity: Math.max(1, Math.floor(Number(newServiceQuantity) || 1)),
+    }]);
+    setNewServiceName("");
+    setNewServiceQuantity("1");
+  };
+
+  const removeService = (id: string) => {
+    setItems((current) => current.filter((entry) => entry.id !== id));
+    if (!id.startsWith("new:")) setRemovedItemIds((current) => [...current, id]);
+  };
+
   const persistReview = async () => {
     const nextIssues = reviewIssues(draft, items);
+    const normalizedDraft = formatReviewDraft({
+      ...draft,
+      client: { ...draft.client, name: formatName(draft.client?.name) },
+    });
+    const itemResults = await Promise.all([
+      ...items.map((item) => {
+        const payload = {
+          original_name: item.original_name.trim(),
+          normalized_name: normalizeText(item.original_name),
+          product_id: item.product_id || null,
+          quantity: Math.max(1, Math.floor(Number(item.quantity) || 1)),
+          match_type: item.match_type || (item.product_id ? "manual" : "unidentified"),
+          confidence: item.product_id ? 1 : null,
+          needs_review: false,
+        };
+        return item.id.startsWith("new:")
+          ? supabase.from("appointment_message_items").insert({ ...payload, message_id: message.id })
+          : supabase.from("appointment_message_items").update(payload).eq("id", item.id).eq("message_id", message.id);
+      }),
+      ...(removedItemIds.length
+        ? [supabase.from("appointment_message_items").delete().in("id", removedItemIds).eq("message_id", message.id)]
+        : []),
+    ]);
+    const failedItemResult = itemResults.find((result) => result.error);
+    if (failedItemResult?.error) throw failedItemResult.error;
+
     const status = nextIssues.length ? "pending_review" : "ready_to_confirm";
     const { error } = await supabase
       .from("appointment_messages")
-      .update({ extracted_data: draft, validation_issues: nextIssues, status })
+      .update({ extracted_data: normalizedDraft, validation_issues: nextIssues, status })
       .eq("id", message.id);
     if (error) throw error;
-
-    const updates = await Promise.all(
-      items.map((item) =>
-        supabase
-          .from("appointment_message_items")
-          .update({
-            product_id: null,
-            quantity: Math.max(1, Math.floor(Number(item.quantity) || 1)),
-            match_type: "unidentified",
-            confidence: null,
-            needs_review: false,
-          })
-          .eq("id", item.id),
-      ),
-    );
-    const failedUpdate = updates.find((result) => result.error);
-    if (failedUpdate?.error) throw failedUpdate.error;
+    setDraft(normalizedDraft);
+    setRemovedItemIds([]);
     return { nextIssues, status };
   };
 
@@ -406,20 +479,26 @@ function Editor(
         </p>
         <h3 className="font-black">Itens informados na mensagem</h3>
         <p className="mt-1 text-sm text-slate-500">
-          Os nomes são mantidos como vieram no agendamento. Ajuste apenas as quantidades, se necessário.
+          Selecione um item do catálogo ou mantenha o serviço personalizado. Edite nomes e quantidades, adicione ou remova itens.
         </p>
         <div className="mt-4 space-y-3">
           {items.map((item) => (
             <div
               key={item.id}
-              className="grid gap-3 rounded-2xl bg-slate-50 p-4 md:grid-cols-[1fr_140px]"
+              className="grid items-end gap-3 rounded-2xl bg-slate-50 p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_120px_40px]"
             >
-              <div>
-                <p className="font-bold text-slate-800">{item.original_name}</p>
-                <p className="mt-1 text-xs font-bold uppercase tracking-wide text-slate-400">
-                  Conforme informado
-                </p>
-              </div>
+              <Field
+                label="Serviço"
+                value={item.original_name}
+                onChange={(value) => changeService(item.id, "original_name", value)}
+              />
+              <label className="block text-sm font-bold text-slate-700">
+                Vincular ao catálogo
+                <select value={item.product_id || ""} onChange={(event) => changeService(item.id, "product_id", event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-medium">
+                  <option value="">Serviço personalizado</option>
+                  {products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
+                </select>
+              </label>
               <Field
                 label="Quantidade"
                 type="number"
@@ -427,8 +506,14 @@ function Editor(
                 value={item.quantity || 1}
                 onChange={(value) => changeQuantity(item.id, value)}
               />
+              <button type="button" onClick={() => removeService(item.id)} className="grid h-10 w-10 place-items-center rounded-xl text-rose-600 hover:bg-rose-100" aria-label={`Remover serviço ${item.original_name}`} title="Remover serviço"><Trash2 size={17} /></button>
             </div>
           ))}
+        </div>
+        <div className="mt-4 grid gap-3 rounded-2xl border border-dashed border-cyan-300 bg-cyan-50/50 p-4 md:grid-cols-[minmax(0,1fr)_130px_auto]">
+          <Field label="Adicionar serviço manualmente" value={newServiceName} onChange={setNewServiceName} />
+          <Field label="Quantidade" type="number" min={1} value={newServiceQuantity} onChange={setNewServiceQuantity} />
+          <button type="button" onClick={addManualService} disabled={!newServiceName.trim()} className="inline-flex items-center justify-center gap-2 self-end rounded-xl bg-[#008fc0] px-4 py-3 text-sm font-bold text-white disabled:opacity-50"><Plus size={16} /> Adicionar serviço</button>
         </div>
       </div>
 

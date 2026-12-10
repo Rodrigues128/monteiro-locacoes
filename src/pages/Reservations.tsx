@@ -8,18 +8,21 @@ import {
   LoaderCircle,
   MessageCircle,
   Pencil,
+  Plus,
   Save,
   Search,
   TriangleAlert,
+  Trash2,
   X,
 } from "lucide-react";
+import { formatPersonName } from "@/lib/appointmentParser";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { adminSupabase as supabase } from "@/lib/adminApi";
 import AdminWorkspace from "@/components/admin/AdminWorkspace";
 import { Link } from "react-router-dom";
 
 /** @typedef {{ id?: string, name?: string, document_number?: string, phone?: string }} Customer */
-/** @typedef {{ original_name: string, quantity: number }} ReservationItem */
+/** @typedef {{ id?: string, product_id?: string | null, original_name: string, quantity: number, unit_amount?: number | null }} ReservationItem */
 /** @typedef {{ id: string, event_date: string, start_time?: string | null, end_time?: string | null, delivery_date?: string | null, delivery_time?: string | null, pickup_date?: string | null, pickup_time?: string | null, address?: string | null, venue_type?: string | null, notes?: string | null, cancellation_reason?: string | null, total_amount?: number | null, amount_paid?: number | null, amount_paid_cash?: number | null, amount_paid_pix?: number | null, amount_paid_other?: number | null, third_party_cost?: number | null, monitor_cost?: number | null, other_cost?: number | null, delivered?: boolean, picked_up?: boolean, status: string, customers?: Customer | Customer[], appointment_items?: ReservationItem[] }} Reservation */
 
 /** @param {string | null | undefined} value */
@@ -228,6 +231,8 @@ export default function Reservations() {
   const [editingReservation, setEditingReservation] = useState(null);
   const [financialDetailsReservation, setFinancialDetailsReservation] = useState(null);
   const [editData, setEditData] = useState(null);
+  const [catalogProducts, setCatalogProducts] = useState([]);
+  const [productToAdd, setProductToAdd] = useState("");
   const [editBusy, setEditBusy] = useState(false);
   const [trackingBusyId, setTrackingBusyId] = useState("");
 
@@ -251,10 +256,17 @@ export default function Reservations() {
       const { data, error } = await supabase
         .from("appointments")
         .select(
-          "id, event_date, start_time, end_time, delivery_date, delivery_time, pickup_date, pickup_time, address, venue_type, notes, cancellation_reason, cancelled_at, total_amount, amount_paid, amount_paid_cash, amount_paid_pix, amount_paid_other, third_party_cost, monitor_cost, other_cost, delivered, picked_up, status, customers(name, document_number, phone), appointment_items(quantity, original_name)",
+          "id, event_date, start_time, end_time, delivery_date, delivery_time, pickup_date, pickup_time, address, venue_type, notes, cancellation_reason, cancelled_at, total_amount, amount_paid, amount_paid_cash, amount_paid_pix, amount_paid_other, third_party_cost, monitor_cost, other_cost, delivered, picked_up, status, customers(id, name, document_number, phone), appointment_items(id, product_id, quantity, original_name, unit_amount)",
         )
         .order("event_date", { ascending: true });
       if (error) throw error;
+      const { data: productData, error: productsError } = await supabase
+        .from("products")
+        .select("id, name, price")
+        .eq("active", true)
+        .order("name");
+      if (productsError) throw productsError;
+      setCatalogProducts(productData || []);
       setReservations(/** @type {Reservation[]} */ data || []);
       if (failedCreations.length) {
         setNotice(
@@ -325,6 +337,17 @@ export default function Reservations() {
       || (a.start_time || "").localeCompare(b.start_time || ""));
   }, [query, reservations, selectedEventDate, selectedMonth, statusFilter]);
 
+  const selectedDayClientCount = useMemo(() => {
+    if (!selectedEventDate) return null;
+    const clients = new Set(reservations
+      .filter((reservation) => reservation.event_date === selectedEventDate && getDerivedStatus(reservation) !== "cancelled")
+      .map((reservation) => {
+        const customer = getCustomer(reservation);
+        return customer?.id || customer?.phone || customer?.name?.trim().toLocaleLowerCase("pt-BR") || reservation.id;
+      }));
+    return clients.size;
+  }, [reservations, selectedEventDate]);
+
   const performCancellation = async () => {
     if (!pendingAction?.reservation || cancellationReason.trim().length < 3) {
       setNotice("Informe o motivo do cancelamento.");
@@ -376,6 +399,39 @@ export default function Reservations() {
       third_party_cost: String(reservation.third_party_cost ?? 0),
       monitor_cost: String(reservation.monitor_cost ?? 0),
       other_cost: String(reservation.other_cost ?? 0),
+      services: (reservation.appointment_items || []).map((item) => ({ ...item })),
+      removed_service_ids: [],
+    });
+    setProductToAdd("");
+  };
+
+  const changeService = (index, field, value) => {
+    setEditData((current) => ({
+      ...current,
+      services: current.services.map((item, itemIndex) => itemIndex === index
+        ? { ...item, [field]: value }
+        : item),
+    }));
+  };
+
+  const addCatalogService = () => {
+    const product = catalogProducts.find((item) => item.id === productToAdd);
+    if (!product) return;
+    setEditData((current) => ({
+      ...current,
+      services: [...current.services, { product_id: product.id, original_name: product.name, quantity: 1, unit_amount: product.price }],
+    }));
+    setProductToAdd("");
+  };
+
+  const removeService = (index) => {
+    setEditData((current) => {
+      const item = current.services[index];
+      return {
+        ...current,
+        services: current.services.filter((_, itemIndex) => itemIndex !== index),
+        removed_service_ids: item?.id ? [...current.removed_service_ids, item.id] : current.removed_service_ids,
+      };
     });
   };
 
@@ -390,7 +446,8 @@ export default function Reservations() {
     const thirdPartyCost = Number(editData.third_party_cost || 0);
     const monitorCost = Number(editData.monitor_cost || 0);
     const otherCost = Number(editData.other_cost || 0);
-    if (![amountPaidCash, amountPaidPix, amountPaidOther].every((amount) => Number.isFinite(amount) && amount >= 0) || (totalAmount !== null && (!Number.isFinite(totalAmount) || totalAmount < 0)) || !Number.isFinite(thirdPartyCost) || thirdPartyCost < 0 || !Number.isFinite(monitorCost) || monitorCost < 0 || !Number.isFinite(otherCost) || otherCost < 0) {
+    const invalidServices = !editData.services.length || editData.services.some((item) => !item.original_name.trim() || !Number.isInteger(Number(item.quantity)) || Number(item.quantity) < 1);
+    if (invalidServices || ![amountPaidCash, amountPaidPix, amountPaidOther].every((amount) => Number.isFinite(amount) && amount >= 0) || (totalAmount !== null && (!Number.isFinite(totalAmount) || totalAmount < 0)) || !Number.isFinite(thirdPartyCost) || thirdPartyCost < 0 || !Number.isFinite(monitorCost) || monitorCost < 0 || !Number.isFinite(otherCost) || otherCost < 0) {
       setNotice("Informe valores válidos e iguais ou maiores que zero.");
       return;
     }
@@ -420,6 +477,16 @@ export default function Reservations() {
         })
         .eq("id", editingReservation.id);
       if (error) throw error;
+      const { error: servicesError } = await supabase.rpc("save_appointment_items", {
+        p_appointment_id: editingReservation.id,
+        p_items: editData.services.map((item) => ({
+          product_id: item.product_id || null,
+          original_name: item.original_name.trim(),
+          quantity: Number(item.quantity),
+          unit_amount: item.unit_amount ?? null,
+        })),
+      });
+      if (servicesError) throw servicesError;
       setEditingReservation(null);
       setEditData(null);
       await load();
@@ -589,6 +656,7 @@ export default function Reservations() {
             </label>
             {selectedEventDate && <button type="button" onClick={() => setSelectedEventDate("")} className="rounded-xl px-3 py-2 text-sm font-bold text-[#008fc0] hover:bg-cyan-50">Limpar dia</button>}
             <p className="pb-2 text-xs text-slate-500">{selectedEventDate ? `Exibindo reservas de ${formatDate(selectedEventDate)}` : "Sem dia selecionado: exibindo o mês inteiro, inclusive concluídas."}</p>
+            {selectedEventDate && <div className="rounded-xl bg-cyan-50 px-4 py-2 text-sm font-bold text-cyan-900">{selectedDayClientCount} cliente(s) com reserva neste dia</div>}
           </div>
           <div className="group relative mt-3 flex justify-end">
             <button
@@ -663,7 +731,7 @@ export default function Reservations() {
                     <th className="px-4 py-4">Observações</th>
                     <th className="px-4 py-4">Serviços</th>
                     <th className="px-4 py-4">Valor líquido</th>
-                    <th className="px-4 py-4">Pagamento</th>
+                    <th className="px-4 py-4">Pago</th>
                     <th className="px-4 py-4">Entregue</th>
                     <th className="px-4 py-4">Retirado</th>
                     <th className="px-4 py-4">Ações</th>
@@ -690,7 +758,7 @@ export default function Reservations() {
                           <p className="font-semibold text-slate-700">{formatDate(reservation.pickup_date)}</p>
                           <p className="mt-1 text-xs text-slate-500">{formatTime(reservation.pickup_time)}</p>
                         </td>
-                        <td className="max-w-48 px-4 py-4 font-bold text-slate-900">{customer?.name || "Cliente não identificado"}</td>
+                        <td className="max-w-48 px-4 py-4 font-bold text-slate-900">{formatPersonName(customer?.name) || "Cliente não identificado"}</td>
                         <td className="whitespace-nowrap px-4 py-4">
                           {whatsappUrl ? (
                             <a href={whatsappUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 font-bold text-emerald-700 hover:bg-emerald-100" aria-label={`Abrir WhatsApp de ${customer?.name || "cliente"}`}>
@@ -730,10 +798,10 @@ export default function Reservations() {
                           </div>
                         </td>
                         <td className="whitespace-nowrap px-4 py-4">
-                          <p className="font-black text-slate-900">{formatMoney(getTotalPaid(reservation))}</p>
-                          <span className={`mt-2 inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${Number(reservation.total_amount) > 0 && getTotalPaid(reservation) >= Number(reservation.total_amount) ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"}`}>
-                            {Number(reservation.total_amount) > 0 && getTotalPaid(reservation) >= Number(reservation.total_amount) ? "Pago" : "Pendente"}
+                          <span className={`inline-flex rounded-full px-3 py-2 text-xs font-black ${Number(reservation.total_amount) > 0 && getTotalPaid(reservation) >= Number(reservation.total_amount) ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"}`}>
+                            {Number(reservation.total_amount) > 0 && getTotalPaid(reservation) >= Number(reservation.total_amount) ? "Sim" : "Não"}
                           </span>
+                          <p className="mt-2 text-xs text-slate-600">Recebido: {formatMoney(getTotalPaid(reservation))}</p>
                           {reservation.total_amount !== null && reservation.total_amount !== undefined && <p className="mt-2 text-xs text-slate-600">Falta: {formatMoney(Math.max(0, Number(reservation.total_amount) - getTotalPaid(reservation)))}</p>}
                         </td>
                         <td className="px-4 py-4">
@@ -869,6 +937,25 @@ export default function Reservations() {
                 <label className="text-sm font-bold text-slate-700">Gasto com monitor (R$)<input type="number" min="0" step="0.01" value={editData.monitor_cost} onChange={(event) => setEditData({ ...editData, monitor_cost: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
                 <label className="text-sm font-bold text-slate-700">Outros gastos (R$)<input type="number" min="0" step="0.01" value={editData.other_cost} onChange={(event) => setEditData({ ...editData, other_cost: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
               </div>
+              <section className="rounded-2xl border border-slate-200 p-4">
+                <h3 className="font-black text-slate-800">Serviços da reserva</h3>
+                <div className="mt-3 space-y-3">
+                  {editData.services.map((item, index) => (
+                    <div key={item.id || `new-${index}`} className="grid items-end gap-3 rounded-xl bg-slate-50 p-3 md:grid-cols-[minmax(0,1fr)_120px_40px]">
+                      <label className="text-sm font-bold text-slate-700">Serviço<input value={item.original_name} onChange={(event) => changeService(index, "original_name", event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></label>
+                      <label className="text-sm font-bold text-slate-700">Quantidade<input type="number" min="1" step="1" value={item.quantity} onChange={(event) => changeService(index, "quantity", event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></label>
+                      <button type="button" onClick={() => removeService(index)} className="grid h-10 w-10 place-items-center rounded-xl text-rose-600 hover:bg-rose-100" aria-label={`Remover ${item.original_name}`} title="Remover serviço"><Trash2 size={17} /></button>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+                  <select value={productToAdd} onChange={(event) => setProductToAdd(event.target.value)} className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm">
+                    <option value="">Adicionar item do catálogo</option>
+                    {catalogProducts.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
+                  </select>
+                  <button type="button" disabled={!productToAdd} onClick={addCatalogService} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#008fc0] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"><Plus size={16} /> Adicionar serviço</button>
+                </div>
+              </section>
               {getDerivedStatus(editingReservation) === "confirmed" && (
                 <section className="rounded-2xl border border-rose-200 bg-rose-50 p-4">
                   <h3 className="font-black text-rose-800">Cancelar esta reserva</h3>

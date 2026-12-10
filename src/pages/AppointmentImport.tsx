@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import {
   hashAppointmentMessage,
+  normalizeText,
   parseAppointmentMessage,
 } from "@/lib/appointmentParser";
 import { isSupabaseConfigured } from "@/lib/supabase";
@@ -39,7 +40,7 @@ VALOR: R$ 250,00
 ━━━━━━━━━━━━━━━
 🎡 MONTEIRO LOCAÇÕES 🎡`;
 
-function Summary({ result }) {
+function Summary({ result, products, selections, onSelectionChange }) {
   const data = [
     ["Cliente", result.client.name],
     ["Telefone", result.client.phone],
@@ -87,13 +88,21 @@ function Summary({ result }) {
           Serviços extraídos
         </p>
         {result.services.length ? (
-          <ul className="mt-3 space-y-2">
-            {result.services.map((service) => (
-              <li
-                key={service.normalized_name}
-                className="rounded-xl bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700"
-              >
-                {service.original_name}
+          <ul className="mt-3 space-y-3">
+            {result.services.map((service, index) => (
+              <li key={`${service.normalized_name}-${index}`} className="grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-[minmax(0,1fr)_130px]">
+                <label className="text-xs font-bold text-slate-500">
+                  Item do catálogo
+                  <select value={selections[index]?.product_id || ""} onChange={(event) => onSelectionChange(index, "product_id", event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800">
+                    <option value="">Escolha um item cadastrado</option>
+                    {products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
+                  </select>
+                  {!selections[index]?.product_id && <span className="mt-1 block font-medium text-amber-700">“{service.original_name}” não está no catálogo; poderá ser adicionado na revisão.</span>}
+                </label>
+                <label className="text-xs font-bold text-slate-500">
+                  Quantidade
+                  <input type="number" min="1" step="1" value={selections[index]?.quantity ?? service.quantity ?? 1} onChange={(event) => onSelectionChange(index, "quantity", event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800" />
+                </label>
               </li>
             ))}
           </ul>
@@ -124,6 +133,8 @@ export default function AppointmentImport() {
   const [isAdmin, setIsAdmin] = useState(null);
   const [message, setMessage] = useState("");
   const [result, setResult] = useState(null);
+  const [products, setProducts] = useState([]);
+  const [serviceSelections, setServiceSelections] = useState([]);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -146,11 +157,33 @@ export default function AppointmentImport() {
       .maybeSingle()
       .then(({ data }) => setIsAdmin(Boolean(data)));
   }, [session]);
+  useEffect(() => {
+    if (!isAdmin || !supabase) return;
+    supabase
+      .from("products")
+      .select("id, name")
+      .eq("active", true)
+      .order("name")
+      .then(({ data, error }) => {
+        if (error) setNotice(`Não foi possível carregar o catálogo: ${error.message}`);
+        else setProducts(data || []);
+      });
+  }, [isAdmin]);
   const process = () => {
     if (!message.trim())
       return setNotice("Cole uma mensagem de agendamento para continuar.");
     setNotice("");
-    setResult(parseAppointmentMessage(message));
+    const parsed = parseAppointmentMessage(message);
+    setResult(parsed);
+    setServiceSelections(parsed.services.map((service) => ({
+      product_id: products.find((product) => normalizeText(product.name) === service.normalized_name)?.id || "",
+      quantity: service.quantity || 1,
+    })));
+  };
+  const changeServiceSelection = (index, field, value) => {
+    setServiceSelections((current) => current.map((selection, itemIndex) => itemIndex === index
+      ? { ...selection, [field]: field === "quantity" ? Math.max(1, Math.floor(Number(value) || 1)) : value }
+      : selection));
   };
   const save = async () => {
     if (!supabase || !result) return;
@@ -185,22 +218,33 @@ export default function AppointmentImport() {
         .select("id")
         .single();
       if (error) throw error;
-      const items = result.services.map((service) => ({
-        message_id: saved.id,
-        original_name: service.original_name,
-        normalized_name: service.normalized_name,
-      }));
+      const items = result.services.flatMap((service, index) => {
+        const selection = serviceSelections[index] || {};
+        const product = products.find((item) => item.id === selection.product_id);
+        if (!product) return [];
+        const itemName = product.name;
+        return {
+          message_id: saved.id,
+          original_name: itemName,
+          normalized_name: normalizeText(itemName),
+          quantity: Math.max(1, Math.floor(Number(selection.quantity ?? service.quantity) || 1)),
+          product_id: product.id,
+          match_type: "manual",
+          confidence: 1,
+          needs_review: false,
+        };
+      });
       if (items.length) {
         const { error: itemsError } = await supabase
           .from("appointment_message_items")
           .insert(items);
         if (itemsError) throw itemsError;
       }
-      setNotice(
-        "Mensagem salva para revisão. Nenhum agendamento foi criado automaticamente.",
-      );
+      const missingProducts = result.services.length - items.length;
+      setNotice(`Mensagem salva para revisão.${missingProducts ? ` ${missingProducts} serviço(s) sem correspondência no catálogo ficaram para adicionar manualmente na revisão.` : " Nenhum agendamento foi criado automaticamente."}`);
       setMessage("");
       setResult(null);
+      setServiceSelections([]);
     } catch (error) {
       setNotice(`Não foi possível salvar: ${error.message}`);
     } finally {
@@ -280,8 +324,9 @@ export default function AppointmentImport() {
               <h2 className="font-black">Mensagem original</h2>
               <button
                 onClick={() => {
-                  setMessage(example);
+                setMessage(example);
                   setResult(null);
+                setServiceSelections([]);
                 }}
                 className="text-sm font-bold text-[#008fc0]"
               >
@@ -293,6 +338,7 @@ export default function AppointmentImport() {
               onChange={(event) => {
                 setMessage(event.target.value);
                 setResult(null);
+                setServiceSelections([]);
               }}
               placeholder="Cole aqui a mensagem de agendamento..."
               className="mt-4 min-h-[420px] w-full rounded-2xl border border-slate-200 bg-slate-50 p-4 font-mono text-sm leading-relaxed outline-none focus:border-[#00BFFF] focus:bg-white"
@@ -326,7 +372,7 @@ export default function AppointmentImport() {
             )}
           </section>
           {result ? (
-            <Summary result={result} />
+            <Summary result={result} products={products} selections={serviceSelections} onSelectionChange={changeServiceSelection} />
           ) : (
             <section className="grid place-items-center rounded-3xl border border-dashed border-slate-300 bg-white p-10 text-center text-slate-500">
               <div>

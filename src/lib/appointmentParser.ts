@@ -10,6 +10,13 @@ export function normalizeText(value) {
   return clean(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 
+export function formatPersonName(value) {
+  return (value || "")
+    .trim()
+    .toLocaleLowerCase("pt-BR")
+    .replace(/(^|\s|[-'])\p{L}/gu, (letter) => letter.toLocaleUpperCase("pt-BR"));
+}
+
 function label(lines, names) {
   const expression = new RegExp(`^(?:${names.join("|")})$`, "i");
   for (const line of lines) {
@@ -107,12 +114,26 @@ function services(lines) {
     if (!line.trim()) continue;
     const heading = explicitStart && index === 0 ? clean(line).match(serviceHeading) : null;
     const candidate = heading?.[1] || (explicitStart || /^\s*(?:[-•▪◦✓✔]|\d+[.)-])\s+/.test(line) ? line : "");
-    const originalName = clean(candidate.replace(/^\s*(?:[-•▪◦✓✔]|\d+[.)-])\s*/, ""));
+    const serviceText = clean(candidate.replace(/^\s*(?:[-•▪◦✓✔]|\d+[.)-])\s*/, "").replace(/\s*[=–—]\s*(?:R\$\s*)?[\d.,]+\s*$/, ""));
+    const gameAndTowels = serviceText.match(/^(\d+)\s*(?:x|×)?\s*jogos?\s+com\s+toalhas?\s+(.+)$/i);
+    if (gameAndTowels) {
+      found.push({ original_name: "Jogos", normalized_name: normalizeText("Jogos"), quantity: Number(gameAndTowels[1]) });
+      found.push({ original_name: `Toalhas ${gameAndTowels[2]}`, normalized_name: normalizeText(`Toalhas ${gameAndTowels[2]}`), quantity: 1 });
+      continue;
+    }
+    const quantityMatch = serviceText.match(/^(\d+)\s*(?:x|×)?\s+(.+)$/i);
+    const quantity = quantityMatch ? Math.max(1, Number(quantityMatch[1])) : 1;
+    const originalName = quantityMatch ? clean(quantityMatch[2]) : serviceText;
     if (originalName && !/^(?:servicos?|produtos?|itens|brinquedos|atracoes|locacoes?|estrutura|pedido|pacote|combo)$/i.test(normalizeText(originalName))) {
-      found.push({ original_name: originalName, normalized_name: normalizeText(originalName) });
+      found.push({ original_name: originalName, normalized_name: normalizeText(originalName), quantity });
     }
   }
-  return found.filter((item, index) => found.findIndex((candidate) => candidate.normalized_name === item.normalized_name) === index);
+  return found.reduce((servicesFound, item) => {
+    const existing = servicesFound.find((candidate) => candidate.normalized_name === item.normalized_name);
+    if (existing) existing.quantity += item.quantity;
+    else servicesFound.push(item);
+    return servicesFound;
+  }, []);
 }
 
 export function parseAppointmentMessage(originalText) {
@@ -147,7 +168,7 @@ export function parseAppointmentMessage(originalText) {
     || label(fieldLines, ["endere[cç]o", "endere[cç]o\\s+(?:do|da)\\s+(?:evento|festa|entrega)", "localiza[cç][aã]o"])
     || null;
   const result = {
-    client: { name: label(fieldLines, ["nome(?:\\s+(?:do|da)\\s+)?(?:cliente|contratante)?", "cliente", "contratante", "respons[aá]vel"]), document_number: documentNumber, phone, phone_numbers: [...new Set(phoneValues)] },
+    client: { name: formatPersonName(label(fieldLines, ["nome(?:\\s+(?:do|da)\\s+)?(?:cliente|contratante)?", "cliente", "contratante", "respons[aá]vel"])), document_number: documentNumber, phone, phone_numbers: [...new Set(phoneValues)] },
     event: { date: dateValue, address, venue_type: label(fieldLines, ["local(?:\\s*\\([^)]*\\))?", "tipo\\s+de\\s+local", "espa[cç]o"]), start_time: startTime, end_time: endTime, delivery_time: deliveryTime, pickup_time: pickupTime },
     services: services(lines),
     total_amount: amount(label(fieldLines, ["valor(?:\\s+(?:total|do\\s+evento|da\\s+loca[cç][aã]o))?", "total(?:\\s+(?:geral|da\\s+reserva))?", "or[cç]amento"])),

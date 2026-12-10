@@ -4,6 +4,9 @@ export function reviewIssues(data, items) {
   if (!data.event?.date) issues.push({ field: "evento.data", message: "Informe a data do evento." });
   if (!data.event?.address?.trim()) issues.push({ field: "evento.endereco", message: "Informe o endereço do evento." });
   if (!items.length) issues.push({ field: "servicos", message: "Informe ao menos um serviço." });
+  if (items.some((item) => !item.original_name?.trim())) {
+    issues.push({ field: "servicos.nome", message: "Informe o nome de cada serviço." });
+  }
   if (items.some((item) => !Number.isInteger(Number(item.quantity || 1)) || Number(item.quantity || 1) < 1)) {
     issues.push({ field: "servicos.quantidade", message: "Informe uma quantidade válida para cada serviço." });
   }
