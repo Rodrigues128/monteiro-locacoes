@@ -12,6 +12,7 @@ import {
   normalizeText,
   parseAppointmentMessage,
 } from "@/lib/appointmentParser";
+import { reviewIssues } from "@/lib/appointmentMatching";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { adminSupabase as supabase } from "@/lib/adminApi";
 import AdminWorkspace from "@/components/admin/AdminWorkspace";
@@ -40,7 +41,7 @@ VALOR: R$ 250,00
 ━━━━━━━━━━━━━━━
 🎡 MONTEIRO LOCAÇÕES 🎡`;
 
-function Summary({ result, products, selections, onSelectionChange }) {
+function Summary({ result, products, selections, onSelectionChange, readyToReserve }) {
   const data = [
     ["Cliente", result.client.name],
     ["Telefone", result.client.phone],
@@ -67,7 +68,7 @@ function Summary({ result, products, selections, onSelectionChange }) {
         <div>
           <h2 className="font-black">Dados identificados</h2>
           <p className="text-sm text-slate-500">
-            Revise antes de confirmar em uma próxima etapa.
+            {readyToReserve ? "Dados completos: ao salvar, a reserva será criada diretamente." : "Confira os dados; se faltar informação, a mensagem seguirá para revisão."}
           </p>
         </div>
       </div>
@@ -185,6 +186,26 @@ export default function AppointmentImport() {
       ? { ...selection, [field]: field === "quantity" ? Math.max(1, Math.floor(Number(value) || 1)) : value }
       : selection));
   };
+  const selectedServices = result?.services.flatMap((service, index) => {
+    const selection = serviceSelections[index] || {};
+    const product = products.find((item) => item.id === selection.product_id);
+    return product ? [{ original_name: product.name, quantity: Number(selection.quantity ?? service.quantity ?? 1) }] : [];
+  }) || [];
+  const missingCatalogItems = Boolean(result && (
+    result.services.length === 0
+    || serviceSelections.length !== result.services.length
+    || selectedServices.length !== result.services.length
+  ));
+  const automaticReservationIssues = result
+    ? [
+      ...result.issues,
+      ...reviewIssues(result, selectedServices),
+      ...(!result.client.phone ? [{ message: "Informe um telefone de contato." }] : []),
+      ...(result.total_amount === null || result.total_amount === undefined ? [{ message: "Informe o valor total." }] : []),
+      ...(missingCatalogItems ? [{ message: "Associe todos os serviços a itens cadastrados no catálogo." }] : []),
+    ]
+    : [];
+  const readyToReserve = Boolean(result && automaticReservationIssues.length === 0);
   const save = async () => {
     if (!supabase || !result) return;
     setBusy(true);
@@ -204,6 +225,7 @@ export default function AppointmentImport() {
         );
         return;
       }
+      const shouldCreateReservation = readyToReserve;
       const { data: saved, error } = await supabase
         .from("appointment_messages")
         .insert({
@@ -212,7 +234,7 @@ export default function AppointmentImport() {
           original_text: message.trim(),
           status: "pending_review",
           extracted_data: result,
-          validation_issues: result.issues,
+          validation_issues: automaticReservationIssues,
           processed_at: new Date().toISOString(),
         })
         .select("id")
@@ -240,8 +262,27 @@ export default function AppointmentImport() {
           .insert(items);
         if (itemsError) throw itemsError;
       }
-      const missingProducts = result.services.length - items.length;
-      setNotice(`Mensagem salva para revisão.${missingProducts ? ` ${missingProducts} serviço(s) sem correspondência no catálogo ficaram para adicionar manualmente na revisão.` : " Nenhum agendamento foi criado automaticamente."}`);
+      if (shouldCreateReservation) {
+        const { error: readyError } = await supabase
+          .from("appointment_messages")
+          .update({ status: "ready_to_confirm" })
+          .eq("id", saved.id);
+        if (readyError) throw readyError;
+        const { data: appointmentId, error: confirmError } = await supabase.rpc(
+          "confirm_appointment_message",
+          { p_message_id: saved.id },
+        );
+        if (confirmError) {
+          await supabase.from("appointment_messages").update({
+            status: "pending_review",
+            validation_issues: [{ message: confirmError.message }],
+          }).eq("id", saved.id);
+          throw confirmError;
+        }
+        setNotice(`Reserva criada com sucesso (#${appointmentId}).`);
+      } else {
+        setNotice("Mensagem enviada para a fila de revisão. Complete os dados e os serviços para criar a reserva.");
+      }
       setMessage("");
       setResult(null);
       setServiceSelections([]);
@@ -297,8 +338,7 @@ export default function AppointmentImport() {
             Importar mensagem
           </h1>
           <p className="mt-3 leading-relaxed text-slate-500">
-            Cole a mensagem enviada ao grupo interno. O sistema organiza os
-            dados, mas ainda exige revisão antes de criar o agendamento.
+            Cole a mensagem enviada ao grupo interno. Com os dados obrigatórios válidos, telefone, valor e serviços associados ao catálogo, o sistema cria a reserva diretamente; mensagens com pendências vão para revisão.
           </p>
           <Link
             to="/admin/agendamentos/revisar"
@@ -312,10 +352,10 @@ export default function AppointmentImport() {
             1. Importar mensagem
           </span>
           <span className="rounded-full bg-white px-3 py-1.5 text-slate-500">
-            2. Revisar dados e produtos
+            2. Conferir dados e serviços
           </span>
           <span className="rounded-full bg-white px-3 py-1.5 text-slate-500">
-            3. Confirmar reserva
+            3. Criar ou revisar reserva
           </span>
         </div>
         <div className="mt-6 grid gap-6 lg:grid-cols-[1.1fr_.9fr]">
@@ -361,7 +401,7 @@ export default function AppointmentImport() {
                   ) : (
                     <CheckCircle2 size={17} />
                   )}{" "}
-                  Salvar para revisão
+                  {readyToReserve ? "Criar reserva" : "Enviar para revisão"}
                 </button>
               )}
             </div>
@@ -372,7 +412,7 @@ export default function AppointmentImport() {
             )}
           </section>
           {result ? (
-            <Summary result={result} products={products} selections={serviceSelections} onSelectionChange={changeServiceSelection} />
+            <Summary result={result} products={products} selections={serviceSelections} onSelectionChange={changeServiceSelection} readyToReserve={readyToReserve} />
           ) : (
             <section className="grid place-items-center rounded-3xl border border-dashed border-slate-300 bg-white p-10 text-center text-slate-500">
               <div>
