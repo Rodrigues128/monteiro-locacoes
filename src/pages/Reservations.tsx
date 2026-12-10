@@ -29,13 +29,6 @@ const statusLabels = {
   draft: "Rascunho",
 };
 
-const statusClasses = {
-  confirmed: "bg-cyan-100 text-cyan-800",
-  completed: "bg-emerald-100 text-emerald-800",
-  cancelled: "bg-rose-100 text-rose-800",
-  draft: "bg-slate-100 text-slate-600",
-};
-
 /** @param {string | null | undefined} value */
 function formatTime(value) {
   return value ? value.slice(0, 5) : "A definir";
@@ -89,52 +82,24 @@ function getReservationColorStatus(reservation) {
   const pickedUp = Boolean(reservation.picked_up);
 
   if (pickedUp && !delivered) {
-    return {
-      label: "Inconsistente: retirada sem entrega",
-      rowClass: "bg-violet-50/70 hover:bg-violet-100/70",
-      badgeClass: "bg-violet-100 text-violet-800",
-    };
+    return "bg-violet-50/70 hover:bg-violet-100/70";
   }
   if (paid && delivered && pickedUp) {
-    return {
-      label: "Concluída",
-      rowClass: "bg-sky-50/70 hover:bg-sky-100/70",
-      badgeClass: "bg-sky-100 text-sky-800",
-    };
+    return "bg-sky-50/70 hover:bg-sky-100/70";
   }
   if (!paid && delivered && pickedUp) {
-    return {
-      label: "Pagamento em atraso",
-      rowClass: "bg-red-50/70 hover:bg-red-100/70",
-      badgeClass: "bg-red-100 text-red-800",
-    };
+    return "bg-red-50/70 hover:bg-red-100/70";
   }
   if (paid && delivered) {
-    return {
-      label: "Aguardando retirada",
-      rowClass: "bg-amber-50/70 hover:bg-amber-100/70",
-      badgeClass: "bg-amber-100 text-amber-800",
-    };
+    return "bg-amber-50/70 hover:bg-amber-100/70";
   }
   if (delivered) {
-    return {
-      label: "Pagamento pendente",
-      rowClass: "bg-orange-50/70 hover:bg-orange-100/70",
-      badgeClass: "bg-orange-100 text-orange-800",
-    };
+    return "bg-orange-50/70 hover:bg-orange-100/70";
   }
   if (paid) {
-    return {
-      label: "Pago · aguardando entrega",
-      rowClass: "bg-emerald-50/70 hover:bg-emerald-100/70",
-      badgeClass: "bg-emerald-100 text-emerald-800",
-    };
+    return "bg-emerald-50/70 hover:bg-emerald-100/70";
   }
-  return {
-    label: "Pendente",
-    rowClass: "bg-slate-50/80 hover:bg-slate-100/80",
-    badgeClass: "bg-slate-200 text-slate-700",
-  };
+  return "bg-slate-50/80 hover:bg-slate-100/80";
 }
 
 function StatusConfirmationModal({ action, busy, onCancel, onConfirm }) {
@@ -651,18 +616,12 @@ export default function Reservations() {
                     const canComplete = reservation.status === "confirmed";
                     const colorStatus = getReservationColorStatus(reservation);
                     return (
-                      <tr key={reservation.id} className={`align-top transition-colors ${colorStatus.rowClass}`}>
+                      <tr key={reservation.id} className={`align-top transition-colors ${colorStatus}`}>
                         <td className="whitespace-nowrap px-4 py-4">
                           <p className="font-black text-slate-900">{formatDate(reservation.event_date)}</p>
                           <p className="mt-1 text-xs text-slate-500">
                             {formatTime(reservation.start_time)}{reservation.end_time ? `–${formatTime(reservation.end_time)}` : ""}
                           </p>
-                          <span className={`mt-2 inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${statusClasses[reservation.status] || statusClasses.draft}`}>
-                            {statusLabels[reservation.status] || reservation.status}
-                          </span>
-                          <span className={`mt-1 inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${colorStatus.badgeClass}`}>
-                            {colorStatus.label}
-                          </span>
                         </td>
                         <td className="whitespace-nowrap px-4 py-4">
                           <p className="font-semibold text-slate-700">{formatDate(reservation.delivery_date)}</p>
