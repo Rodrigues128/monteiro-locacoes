@@ -4,6 +4,7 @@ import {
   Ban,
   CheckCircle2,
   ClipboardList,
+  Eye,
   LoaderCircle,
   MessageCircle,
   Pencil,
@@ -209,6 +210,7 @@ export default function Reservations() {
   const [pendingAction, setPendingAction] = useState(null);
   const [statusBusy, setStatusBusy] = useState(false);
   const [editingReservation, setEditingReservation] = useState(null);
+  const [financialDetailsReservation, setFinancialDetailsReservation] = useState(null);
   const [editData, setEditData] = useState(null);
   const [editBusy, setEditBusy] = useState(false);
   const [trackingBusyId, setTrackingBusyId] = useState("");
@@ -569,10 +571,8 @@ export default function Reservations() {
                     <th className="px-4 py-4">Endereço / tipo</th>
                     <th className="px-4 py-4">Observações</th>
                     <th className="px-4 py-4">Serviços</th>
-                    <th className="px-4 py-4">Valor total</th>
+                    <th className="px-4 py-4">Valor líquido</th>
                     <th className="px-4 py-4">Pago</th>
-                    <th className="px-4 py-4">Terceiro</th>
-                    <th className="px-4 py-4">Monitor</th>
                     <th className="px-4 py-4">Entregue</th>
                     <th className="px-4 py-4">Retirado</th>
                     <th className="px-4 py-4">Ações</th>
@@ -627,14 +627,33 @@ export default function Reservations() {
                             {!reservation.appointment_items?.length && <span className="text-slate-400">—</span>}
                           </div>
                         </td>
-                        <td className="whitespace-nowrap px-4 py-4 font-black text-slate-900">{formatMoney(reservation.total_amount)}</td>
+                        <td className="whitespace-nowrap px-4 py-4">
+                          <div className="flex items-center gap-2 font-black text-slate-900">
+                            <span>
+                              {reservation.total_amount === null || reservation.total_amount === undefined
+                                ? "A combinar"
+                                : formatMoney(
+                                    Number(reservation.total_amount) -
+                                      Number(reservation.third_party_cost || 0) -
+                                      Number(reservation.monitor_cost || 0),
+                                  )}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setFinancialDetailsReservation(reservation)}
+                              className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 transition hover:bg-cyan-50 hover:text-[#008fc0]"
+                              aria-label={`Ver composição financeira da reserva de ${customer?.name || "cliente"}`}
+                              title="Ver composição do valor"
+                            >
+                              <Eye size={17} />
+                            </button>
+                          </div>
+                        </td>
                         <td className="whitespace-nowrap px-4 py-4">
                           <p className="font-bold text-slate-800">{formatMoney(reservation.amount_paid || 0)}</p>
                           <span className={`mt-1 inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${getPaymentStatusClass(paymentStatus)}`}>{paymentStatus}</span>
                           {reservation.total_amount !== null && reservation.total_amount !== undefined && <p className="mt-1 text-xs text-slate-500">Saldo: {formatMoney(Math.max(0, Number(reservation.total_amount) - Number(reservation.amount_paid || 0)))}</p>}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-4 font-semibold text-slate-700">{formatMoney(reservation.third_party_cost || 0)}</td>
-                        <td className="whitespace-nowrap px-4 py-4 font-semibold text-slate-700">{formatMoney(reservation.monitor_cost || 0)}</td>
                         <td className="px-4 py-4">
                           <button type="button" disabled={trackingBusyId === reservation.id} onClick={() => toggleTrackingStatus(reservation, "delivered", "Entrega realizada")} aria-pressed={Boolean(reservation.delivered)} className={`rounded-xl px-3 py-2 text-xs font-bold disabled:opacity-50 ${reservation.delivered ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
                             {reservation.delivered ? "Sim" : "Não"}
@@ -660,7 +679,7 @@ export default function Reservations() {
                 </tbody>
               </table>
             </div>
-            <p className="border-t border-slate-100 px-4 py-3 text-xs font-medium text-slate-500">Deslize horizontalmente para ver todas as colunas. Clique em “Editar” para alterar horários, observações e valores.</p>
+            <p className="border-t border-slate-100 px-4 py-3 text-xs font-medium text-slate-500">Deslize horizontalmente para ver todas as colunas. Clique no olho para ver o cálculo do valor líquido ou em “Editar” para alterar horários, observações e valores.</p>
           </div>
         )}
       </div>
@@ -672,6 +691,67 @@ export default function Reservations() {
           performStatusUpdate(pendingAction.reservation, pendingAction.status)
         }
       />
+      {financialDetailsReservation && (
+        <div
+          className="fixed inset-0 z-[70] grid place-items-center bg-slate-950/55 p-4 backdrop-blur-sm"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setFinancialDetailsReservation(null);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reservation-financial-title"
+            className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl sm:p-8"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-black uppercase tracking-[.18em] text-[#008fc0]">Composição financeira</p>
+                <h2 id="reservation-financial-title" className="mt-2 text-2xl font-black text-slate-900">
+                  {getCustomer(financialDetailsReservation)?.name || "Reserva"}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFinancialDetailsReservation(null)}
+                className="rounded-xl p-2 text-slate-500 hover:bg-slate-100"
+                aria-label="Fechar composição financeira"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <dl className="mt-6 space-y-3">
+              <div className="flex justify-between gap-4 rounded-xl bg-slate-50 px-4 py-3">
+                <dt className="text-slate-600">Valor total</dt>
+                <dd className="font-bold text-slate-900">{formatMoney(financialDetailsReservation.total_amount)}</dd>
+              </div>
+              <div className="flex justify-between gap-4 px-4 py-2">
+                <dt className="text-slate-600">Gasto com terceiro</dt>
+                <dd className="font-semibold text-slate-800">{formatMoney(financialDetailsReservation.third_party_cost || 0)}</dd>
+              </div>
+              <div className="flex justify-between gap-4 px-4 py-2">
+                <dt className="text-slate-600">Gasto com monitor</dt>
+                <dd className="font-semibold text-slate-800">{formatMoney(financialDetailsReservation.monitor_cost || 0)}</dd>
+              </div>
+              <div className="flex justify-between gap-4 border-t border-slate-200 px-4 pt-4">
+                <dt className="font-black text-slate-900">Valor líquido</dt>
+                <dd className="font-black text-[#008fc0]">
+                  {financialDetailsReservation.total_amount === null || financialDetailsReservation.total_amount === undefined
+                    ? "A combinar"
+                    : formatMoney(
+                        Number(financialDetailsReservation.total_amount) -
+                          Number(financialDetailsReservation.third_party_cost || 0) -
+                          Number(financialDetailsReservation.monitor_cost || 0),
+                      )}
+                </dd>
+              </div>
+            </dl>
+            <p className="mt-4 text-xs leading-relaxed text-slate-500">
+              O valor líquido é o valor total menos os gastos com terceiro e monitor.
+            </p>
+          </section>
+        </div>
+      )}
       {editingReservation && editData && (
         <div className="fixed inset-0 z-[70] grid place-items-center bg-slate-950/55 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget && !editBusy) { setEditingReservation(null); setEditData(null); } }}>
           <section role="dialog" aria-modal="true" aria-labelledby="reservation-edit-title" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl sm:p-8">
