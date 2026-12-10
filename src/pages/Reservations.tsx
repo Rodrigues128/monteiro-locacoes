@@ -20,7 +20,7 @@ import { Link } from "react-router-dom";
 
 /** @typedef {{ id?: string, name?: string, document_number?: string, phone?: string }} Customer */
 /** @typedef {{ original_name: string, quantity: number }} ReservationItem */
-/** @typedef {{ id: string, event_date: string, start_time?: string | null, end_time?: string | null, delivery_date?: string | null, delivery_time?: string | null, pickup_date?: string | null, pickup_time?: string | null, address?: string | null, venue_type?: string | null, notes?: string | null, total_amount?: number | null, amount_paid?: number | null, third_party_cost?: number | null, monitor_cost?: number | null, delivered?: boolean, picked_up?: boolean, status: string, customers?: Customer | Customer[], appointment_items?: ReservationItem[] }} Reservation */
+/** @typedef {{ id: string, event_date: string, start_time?: string | null, end_time?: string | null, delivery_date?: string | null, delivery_time?: string | null, pickup_date?: string | null, pickup_time?: string | null, address?: string | null, venue_type?: string | null, notes?: string | null, total_amount?: number | null, amount_paid?: number | null, third_party_cost?: number | null, monitor_cost?: number | null, other_cost?: number | null, delivered?: boolean, picked_up?: boolean, status: string, customers?: Customer | Customer[], appointment_items?: ReservationItem[] }} Reservation */
 
 const statusLabels = {
   confirmed: "Confirmada",
@@ -71,20 +71,12 @@ function getWhatsAppUrl(phone) {
   return `https://wa.me/${number}`;
 }
 
-function getPaymentStatus(reservation) {
-  const paid = Number(reservation.amount_paid || 0);
-  if (reservation.total_amount === null || reservation.total_amount === undefined)
-    return paid > 0 ? "Parcial" : "A definir";
-  if (Number(reservation.total_amount) > 0 && paid >= Number(reservation.total_amount))
-    return "Pago";
-  return paid > 0 ? "Parcial" : "Pendente";
-}
-
-function getPaymentStatusClass(status) {
-  if (status === "Pago") return "bg-emerald-50 text-emerald-700";
-  if (status === "Parcial") return "bg-amber-50 text-amber-700";
-  if (status === "A definir") return "bg-slate-100 text-slate-500";
-  return "bg-rose-50 text-rose-700";
+function getNetAmount(reservation) {
+  if (reservation.total_amount === null || reservation.total_amount === undefined) return null;
+  return Number(reservation.total_amount)
+    - Number(reservation.third_party_cost || 0)
+    - Number(reservation.monitor_cost || 0)
+    - Number(reservation.other_cost || 0);
 }
 
 function StatusConfirmationModal({ action, busy, onCancel, onConfirm }) {
@@ -235,7 +227,7 @@ export default function Reservations() {
       const { data, error } = await supabase
         .from("appointments")
         .select(
-          "id, event_date, start_time, end_time, delivery_date, delivery_time, pickup_date, pickup_time, address, venue_type, notes, total_amount, amount_paid, third_party_cost, monitor_cost, delivered, picked_up, status, customers(name, document_number, phone), appointment_items(quantity, original_name)",
+          "id, event_date, start_time, end_time, delivery_date, delivery_time, pickup_date, pickup_time, address, venue_type, notes, total_amount, amount_paid, third_party_cost, monitor_cost, other_cost, delivered, picked_up, status, customers(name, document_number, phone), appointment_items(quantity, original_name)",
         )
         .order("event_date", { ascending: true });
       if (error) throw error;
@@ -340,6 +332,7 @@ export default function Reservations() {
       amount_paid: String(reservation.amount_paid ?? 0),
       third_party_cost: String(reservation.third_party_cost ?? 0),
       monitor_cost: String(reservation.monitor_cost ?? 0),
+      other_cost: String(reservation.other_cost ?? 0),
     });
   };
 
@@ -350,7 +343,8 @@ export default function Reservations() {
     const totalAmount = editData.total_amount === "" ? null : Number(editData.total_amount);
     const thirdPartyCost = Number(editData.third_party_cost || 0);
     const monitorCost = Number(editData.monitor_cost || 0);
-    if (!Number.isFinite(amountPaid) || amountPaid < 0 || (totalAmount !== null && (!Number.isFinite(totalAmount) || totalAmount < 0)) || !Number.isFinite(thirdPartyCost) || thirdPartyCost < 0 || !Number.isFinite(monitorCost) || monitorCost < 0) {
+    const otherCost = Number(editData.other_cost || 0);
+    if (!Number.isFinite(amountPaid) || amountPaid < 0 || (totalAmount !== null && (!Number.isFinite(totalAmount) || totalAmount < 0)) || !Number.isFinite(thirdPartyCost) || thirdPartyCost < 0 || !Number.isFinite(monitorCost) || monitorCost < 0 || !Number.isFinite(otherCost) || otherCost < 0) {
       setNotice("Informe valores válidos e iguais ou maiores que zero.");
       return;
     }
@@ -372,6 +366,7 @@ export default function Reservations() {
           amount_paid: amountPaid,
           third_party_cost: thirdPartyCost,
           monitor_cost: monitorCost,
+          other_cost: otherCost,
         })
         .eq("id", editingReservation.id);
       if (error) throw error;
@@ -559,7 +554,7 @@ export default function Reservations() {
         ) : (
           <div className="mt-8 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
             <div className="overflow-x-auto">
-              <table className="min-w-[1900px] w-full text-left text-sm">
+              <table className="min-w-[1750px] w-full text-left text-sm">
                 <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                   <tr>
                     <th className="px-4 py-4">Evento</th>
@@ -572,7 +567,6 @@ export default function Reservations() {
                     <th className="px-4 py-4">Observações</th>
                     <th className="px-4 py-4">Serviços</th>
                     <th className="px-4 py-4">Valor líquido</th>
-                    <th className="px-4 py-4">Pago</th>
                     <th className="px-4 py-4">Entregue</th>
                     <th className="px-4 py-4">Retirado</th>
                     <th className="px-4 py-4">Ações</th>
@@ -582,7 +576,6 @@ export default function Reservations() {
                   {filteredReservations.map((reservation) => {
                     const customer = getCustomer(reservation);
                     const whatsappUrl = getWhatsAppUrl(customer?.phone);
-                    const paymentStatus = getPaymentStatus(reservation);
                     const canComplete = reservation.status === "confirmed";
                     return (
                       <tr key={reservation.id} className="align-top hover:bg-slate-50/70">
@@ -630,13 +623,7 @@ export default function Reservations() {
                         <td className="whitespace-nowrap px-4 py-4">
                           <div className="flex items-center gap-2 font-black text-slate-900">
                             <span>
-                              {reservation.total_amount === null || reservation.total_amount === undefined
-                                ? "A combinar"
-                                : formatMoney(
-                                    Number(reservation.total_amount) -
-                                      Number(reservation.third_party_cost || 0) -
-                                      Number(reservation.monitor_cost || 0),
-                                  )}
+                              {formatMoney(getNetAmount(reservation))}
                             </span>
                             <button
                               type="button"
@@ -648,11 +635,6 @@ export default function Reservations() {
                               <Eye size={17} />
                             </button>
                           </div>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-4">
-                          <p className="font-bold text-slate-800">{formatMoney(reservation.amount_paid || 0)}</p>
-                          <span className={`mt-1 inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${getPaymentStatusClass(paymentStatus)}`}>{paymentStatus}</span>
-                          {reservation.total_amount !== null && reservation.total_amount !== undefined && <p className="mt-1 text-xs text-slate-500">Saldo: {formatMoney(Math.max(0, Number(reservation.total_amount) - Number(reservation.amount_paid || 0)))}</p>}
                         </td>
                         <td className="px-4 py-4">
                           <button type="button" disabled={trackingBusyId === reservation.id} onClick={() => toggleTrackingStatus(reservation, "delivered", "Entrega realizada")} aria-pressed={Boolean(reservation.delivered)} className={`rounded-xl px-3 py-2 text-xs font-bold disabled:opacity-50 ${reservation.delivered ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
@@ -726,6 +708,16 @@ export default function Reservations() {
                 <dd className="font-bold text-slate-900">{formatMoney(financialDetailsReservation.total_amount)}</dd>
               </div>
               <div className="flex justify-between gap-4 px-4 py-2">
+                <dt className="text-slate-600">Valor pago</dt>
+                <dd className="font-semibold text-slate-800">{formatMoney(financialDetailsReservation.amount_paid || 0)}</dd>
+              </div>
+              {financialDetailsReservation.total_amount !== null && financialDetailsReservation.total_amount !== undefined && (
+                <div className="flex justify-between gap-4 px-4 py-2">
+                  <dt className="text-slate-600">Saldo a receber</dt>
+                  <dd className="font-semibold text-slate-800">{formatMoney(Math.max(0, Number(financialDetailsReservation.total_amount) - Number(financialDetailsReservation.amount_paid || 0)))}</dd>
+                </div>
+              )}
+              <div className="flex justify-between gap-4 px-4 py-2">
                 <dt className="text-slate-600">Gasto com terceiro</dt>
                 <dd className="font-semibold text-slate-800">{formatMoney(financialDetailsReservation.third_party_cost || 0)}</dd>
               </div>
@@ -733,21 +725,19 @@ export default function Reservations() {
                 <dt className="text-slate-600">Gasto com monitor</dt>
                 <dd className="font-semibold text-slate-800">{formatMoney(financialDetailsReservation.monitor_cost || 0)}</dd>
               </div>
+              <div className="flex justify-between gap-4 px-4 py-2">
+                <dt className="text-slate-600">Outros gastos</dt>
+                <dd className="font-semibold text-slate-800">{formatMoney(financialDetailsReservation.other_cost || 0)}</dd>
+              </div>
               <div className="flex justify-between gap-4 border-t border-slate-200 px-4 pt-4">
                 <dt className="font-black text-slate-900">Valor líquido</dt>
                 <dd className="font-black text-[#008fc0]">
-                  {financialDetailsReservation.total_amount === null || financialDetailsReservation.total_amount === undefined
-                    ? "A combinar"
-                    : formatMoney(
-                        Number(financialDetailsReservation.total_amount) -
-                          Number(financialDetailsReservation.third_party_cost || 0) -
-                          Number(financialDetailsReservation.monitor_cost || 0),
-                      )}
+                  {formatMoney(getNetAmount(financialDetailsReservation))}
                 </dd>
               </div>
             </dl>
             <p className="mt-4 text-xs leading-relaxed text-slate-500">
-              O valor líquido é o valor total menos os gastos com terceiro e monitor.
+              O valor líquido é o valor total menos os gastos com terceiro, monitor e outros.
             </p>
           </section>
         </div>
@@ -774,6 +764,7 @@ export default function Reservations() {
                 <label className="text-sm font-bold text-slate-700">Sinal / valor já pago (R$)<input type="number" min="0" step="0.01" value={editData.amount_paid} onChange={(event) => setEditData({ ...editData, amount_paid: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
                 <label className="text-sm font-bold text-slate-700">Gasto com terceiro (R$)<input type="number" min="0" step="0.01" value={editData.third_party_cost} onChange={(event) => setEditData({ ...editData, third_party_cost: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
                 <label className="text-sm font-bold text-slate-700">Gasto com monitor (R$)<input type="number" min="0" step="0.01" value={editData.monitor_cost} onChange={(event) => setEditData({ ...editData, monitor_cost: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
+                <label className="text-sm font-bold text-slate-700">Outros gastos (R$)<input type="number" min="0" step="0.01" value={editData.other_cost} onChange={(event) => setEditData({ ...editData, other_cost: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
               </div>
               <label className="block text-sm font-bold text-slate-700">Observações<textarea rows={4} value={editData.notes} onChange={(event) => setEditData({ ...editData, notes: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" placeholder="Instruções para entrega, retirada ou montagem" /></label>
               <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
