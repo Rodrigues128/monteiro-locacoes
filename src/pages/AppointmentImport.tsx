@@ -45,11 +45,13 @@ function Summary({ result, products, selections, onSelectionChange, readyToReser
   const data = [
     ["Cliente", result.client.name],
     ["Telefone", result.client.phone],
-    ["Data", result.event.date],
+    ["Data do evento", result.event.date],
+    ["Data da entrega", result.event.delivery_date],
     ["Horário de entrega", result.event.delivery_time],
     ["Início do evento", result.event.start_time],
     ["Término do evento", result.event.end_time],
-    ["Horário de retirada", result.event.pickup_time],
+    ["Data da retirada", result.event.pickup_date],
+    ["Horário da retirada", result.event.pickup_time],
     ["Endereço", result.event.address],
     ["Local", result.event.venue_type],
     [

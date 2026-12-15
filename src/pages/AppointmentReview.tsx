@@ -17,7 +17,7 @@ import AdminWorkspace from "@/components/admin/AdminWorkspace";
 import { Link } from "react-router-dom";
 
 /** @typedef {{ name?: string, document_number?: string, phone?: string, phone_numbers?: string[] }} ClientData */
-/** @typedef {{ date?: string, start_time?: string, end_time?: string, delivery_time?: string, pickup_time?: string, address?: string, venue_type?: string }} EventData */
+/** @typedef {{ date?: string, start_time?: string, end_time?: string, delivery_date?: string, delivery_time?: string, pickup_date?: string, pickup_time?: string, address?: string, venue_type?: string }} EventData */
 /** @typedef {{ client?: ClientData, event?: EventData, total_amount?: number | null }} AppointmentDraft */
 /** @typedef {{ id: string, original_name: string, normalized_name?: string, product_id: string | null, match_type: string, confidence: number | null, needs_review: boolean, quantity?: number }} MessageItem */
 /** @typedef {{ id: string, status: string, original_text: string, extracted_data: AppointmentDraft, appointment_message_items: MessageItem[] }} AppointmentMessage */
@@ -68,11 +68,26 @@ function formatPhone(value?: string) {
   return `${ddd} ${local.slice(0, split - 2)}-${local.slice(split - 2)}`;
 }
 
+function defaultDeliveryTime(startTime?: string) {
+  if (!startTime || !/^\d{2}:\d{2}$/.test(startTime)) return "";
+  const [hours, minutes] = startTime.split(":").map(Number);
+  const totalMinutes = (hours * 60 + minutes - 120 + 1440) % 1440;
+  return `${String(Math.floor(totalMinutes / 60)).padStart(2, "0")}:${String(totalMinutes % 60).padStart(2, "0")}`;
+}
+
 /** @param {AppointmentDraft | undefined} draft @returns {AppointmentDraft} */
 function formatReviewDraft(draft) {
   if (!draft) return {};
+  const event = draft.event || {};
   return {
     ...draft,
+    event: {
+      ...event,
+      delivery_date: event.delivery_date || event.date || "",
+      delivery_time: event.delivery_time || defaultDeliveryTime(event.start_time),
+      pickup_date: event.pickup_date || event.date || "",
+      pickup_time: event.pickup_time || event.end_time || "",
+    },
     client: draft.client
       ? {
           ...draft.client,
@@ -218,6 +233,7 @@ function Editor(
   const [newServiceName, setNewServiceName] = useState("");
   const [newServiceQuantity, setNewServiceQuantity] = useState("1");
   const [removedItemIds, setRemovedItemIds] = useState<string[]>([]);
+  const [manualScheduleFields, setManualScheduleFields] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     setDraft(formatReviewDraft(message.extracted_data));
@@ -226,6 +242,7 @@ function Editor(
     setNewServiceName("");
     setNewServiceQuantity("1");
     setRemovedItemIds([]);
+    setManualScheduleFields({});
   }, [message]);
 
   useEffect(() => {
@@ -243,10 +260,27 @@ function Editor(
   const issues = useMemo(() => reviewIssues(draft, items), [draft, items]);
 
   const change = (group, field, value) => {
-    setDraft((current) => ({
-      ...current,
-      [group]: { ...current[group], [field]: value },
-    }));
+    if (group === "event") {
+      setDraft((current) => {
+        const event = { ...(current.event || {}), [field]: value };
+        if (field === "date") {
+          if (!manualScheduleFields.delivery_date) event.delivery_date = value;
+          if (!manualScheduleFields.pickup_date) event.pickup_date = value;
+        }
+        if (field === "start_time" && !manualScheduleFields.delivery_time) {
+          event.delivery_time = defaultDeliveryTime(value);
+        }
+        if (field === "end_time" && !manualScheduleFields.pickup_time) {
+          event.pickup_time = value;
+        }
+        return { ...current, event };
+      });
+      if (["delivery_date", "delivery_time", "pickup_date", "pickup_time"].includes(field)) {
+        setManualScheduleFields((current) => ({ ...current, [field]: true }));
+      }
+      return;
+    }
+    setDraft((current) => ({ ...current, [group]: { ...current[group], [field]: value } }));
   };
 
   const changeQuantity = (id, value) => {
@@ -406,17 +440,14 @@ function Editor(
             A mensagem contém mais de um telefone: {draft.client.phone_numbers.map(formatPhone).join(" · ")}. Confira o telefone principal no campo acima antes de confirmar.
           </p>
         )}
+        <div className="sm:col-span-2 mt-2 border-t border-slate-100 pt-4">
+          <h3 className="font-black text-slate-900">Dados do evento</h3>
+        </div>
         <Field
           label="Data do evento"
           type="date"
           value={draft.event?.date}
           onChange={(value) => change("event", "date", value)}
-        />
-        <Field
-          label="Horário de entrega"
-          type="time"
-          value={draft.event?.delivery_time}
-          onChange={(value) => change("event", "delivery_time", value)}
         />
         <Field
           label="Início do evento"
@@ -430,12 +461,41 @@ function Editor(
           value={draft.event?.end_time}
           onChange={(value) => change("event", "end_time", value)}
         />
+        <div className="sm:col-span-2 mt-2 border-t border-slate-100 pt-4">
+          <h3 className="font-black text-slate-900">Dados da entrega</h3>
+          <p className="mt-1 text-xs text-slate-500">Padrão: no dia do evento, 2 horas antes do início.</p>
+        </div>
         <Field
-          label="Horário de retirada"
+          label="Data da entrega"
+          type="date"
+          value={draft.event?.delivery_date}
+          onChange={(value) => change("event", "delivery_date", value)}
+        />
+        <Field
+          label="Hora da entrega"
+          type="time"
+          value={draft.event?.delivery_time}
+          onChange={(value) => change("event", "delivery_time", value)}
+        />
+        <div className="sm:col-span-2 mt-2 border-t border-slate-100 pt-4">
+          <h3 className="font-black text-slate-900">Dados da retirada</h3>
+          <p className="mt-1 text-xs text-slate-500">Padrão: no dia do evento, no horário de término.</p>
+        </div>
+        <Field
+          label="Data da retirada"
+          type="date"
+          value={draft.event?.pickup_date}
+          onChange={(value) => change("event", "pickup_date", value)}
+        />
+        <Field
+          label="Hora da retirada"
           type="time"
           value={draft.event?.pickup_time}
           onChange={(value) => change("event", "pickup_time", value)}
         />
+        <div className="sm:col-span-2 mt-2 border-t border-slate-100 pt-4">
+          <h3 className="font-black text-slate-900">Local do evento</h3>
+        </div>
         <div>
           <Field
             label="Endereço"
