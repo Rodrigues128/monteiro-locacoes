@@ -602,6 +602,13 @@ function Editor(
         </pre>
       </details>
 
+      {busy && (
+        <div role="status" aria-live="polite" className="mt-6 flex items-center gap-3 rounded-2xl border border-cyan-200 bg-cyan-50 px-4 py-3 font-semibold text-cyan-900">
+          <LoaderCircle className="shrink-0 animate-spin" size={19} />
+          <span>{issues.length ? "Salvando a revisão para correção..." : "Revisão autorizada para reserva. Estamos criando o agendamento..."}</span>
+        </div>
+      )}
+
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <button
           disabled={busy}
