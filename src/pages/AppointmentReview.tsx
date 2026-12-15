@@ -151,9 +151,9 @@ function Field({ label, value, onChange, type = "text", min, inputMode, onBlur }
   );
 }
 
-/** @typedef {{ messages: AppointmentMessage[], selectedId?: string, onSelect: (message: AppointmentMessage) => void }} MessageListProps */
+/** @typedef {{ messages: AppointmentMessage[], selectedId?: string, onSelect: (message: AppointmentMessage) => void, onDelete: (message: AppointmentMessage) => void, deletingId?: string }} MessageListProps */
 function MessageList(
-  /** @type {MessageListProps} */ { messages, selectedId, onSelect },
+  /** @type {MessageListProps} */ { messages, selectedId, onSelect, onDelete, deletingId },
 ) {
   return (
     <aside className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
@@ -169,31 +169,21 @@ function MessageList(
             const data = message.extracted_data || {};
             const ready = message.status === "ready_to_confirm";
             return (
-              <button
-                key={message.id}
-                onClick={() => onSelect(message)}
-                className={`block w-full border-b border-slate-100 p-5 text-left transition ${
-                  message.id === selectedId ? "bg-cyan-50" : "hover:bg-slate-50"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <p className="truncate font-black">
-                    {formatName(data.client?.name) || "Cliente não identificado"}
-                  </p>
-                  <span
-                    className={`rounded-full px-2 py-1 text-[10px] font-black ${ready ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}
-                  >
-                    {ready ? "PRONTO" : "REVISAR"}
-                  </span>
+              <div key={message.id} className={`border-b border-slate-100 p-4 transition ${message.id === selectedId ? "bg-cyan-50" : "hover:bg-slate-50"}`}>
+                <div className="flex items-start gap-2">
+                  <button type="button" onClick={() => onSelect(message)} className="min-w-0 flex-1 text-left">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="truncate font-black">{formatName(data.client?.name) || "Cliente não identificado"}</p>
+                      <span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-black ${ready ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>{ready ? "PRONTO" : "REVISAR"}</span>
+                    </div>
+                    <p className="mt-1 text-sm text-slate-500">{data.event?.date || "Sem data"} · {data.event?.venue_type || "Local não informado"}</p>
+                    <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-400">{message.original_text}</p>
+                  </button>
+                  <button type="button" onClick={() => onDelete(message)} disabled={deletingId === message.id} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-slate-400 transition hover:bg-rose-100 hover:text-rose-700 disabled:opacity-50" aria-label={`Excluir revisão de ${formatName(data.client?.name) || "cliente"}`} title="Excluir revisão">
+                    {deletingId === message.id ? <LoaderCircle className="animate-spin" size={16} /> : <Trash2 size={17} />}
+                  </button>
                 </div>
-                <p className="mt-1 text-sm text-slate-500">
-                  {data.event?.date || "Sem data"} ·{" "}
-                  {data.event?.venue_type || "Local não informado"}
-                </p>
-                <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-400">
-                  {message.original_text}
-                </p>
-              </button>
+              </div>
             );
           })
         ) : (
@@ -206,12 +196,14 @@ function MessageList(
   );
 }
 
-/** @typedef {{ message: AppointmentMessage, onSaved: () => void, onConfirmed: () => void }} EditorProps */
+/** @typedef {{ message: AppointmentMessage, onSaved: () => void, onConfirmed: () => void, onDelete: (message: AppointmentMessage) => void, deleting: boolean }} EditorProps */
 function Editor(
   /** @type {EditorProps} */ {
     message,
     onSaved,
     onConfirmed,
+    onDelete,
+    deleting,
   },
 ) {
   const [draft, setDraft] = useState(
@@ -378,12 +370,16 @@ function Editor(
   return (
     <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+        <div className="flex-1">
           <p className="text-xs font-black uppercase tracking-[.18em] text-[#00BFFF]">
             Revisão manual
           </p>
           <h2 className="mt-2 text-2xl font-black">Dados do agendamento</h2>
         </div>
+        <button type="button" onClick={() => onDelete(message)} disabled={deleting || busy} className="inline-flex items-center gap-2 rounded-xl border border-rose-200 px-4 py-2.5 text-sm font-bold text-rose-700 transition hover:bg-rose-50 disabled:opacity-50">
+          {deleting ? <LoaderCircle className="animate-spin" size={16} /> : <Trash2 size={16} />}
+          Excluir revisão
+        </button>
       </div>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
@@ -570,6 +566,7 @@ export default function AppointmentReview() {
     /** @type {AppointmentMessage | null} */ null,
   );
   const [error, setError] = useState("");
+  const [deletingId, setDeletingId] = useState("");
 
   const load = async () => {
     try {
@@ -590,6 +587,22 @@ export default function AppointmentReview() {
       );
     } catch (loadError) {
       setError(`Não foi possível carregar a fila: ${loadError.message}`);
+    }
+  };
+
+  const deleteMessage = async (message: { id: string; extracted_data?: { client?: { name?: string } } }) => {
+    const clientName = formatName(message.extracted_data?.client?.name) || "esta mensagem";
+    if (!window.confirm(`Excluir a revisão de ${clientName}? A mensagem e os serviços importados serão apagados. Essa ação não pode ser desfeita.`)) return;
+    setDeletingId(message.id);
+    setError("");
+    try {
+      const { error: deleteError } = await supabase.from("appointment_messages").delete().eq("id", message.id);
+      if (deleteError) throw deleteError;
+      await load();
+    } catch (deleteError) {
+      setError(`Não foi possível excluir a revisão: ${deleteError.message}`);
+    } finally {
+      setDeletingId("");
     }
   };
 
@@ -687,12 +700,16 @@ export default function AppointmentReview() {
               messages={messages}
               selectedId={selected?.id}
               onSelect={setSelected}
+              onDelete={deleteMessage}
+              deletingId={deletingId}
             />
             {selected ? (
               <Editor
                 message={selected}
                 onSaved={load}
                 onConfirmed={load}
+                onDelete={deleteMessage}
+                deleting={deletingId === selected.id}
               />
             ) : (
               <section className="grid min-h-80 place-items-center rounded-3xl border border-dashed border-slate-300 bg-white p-8 text-center">
