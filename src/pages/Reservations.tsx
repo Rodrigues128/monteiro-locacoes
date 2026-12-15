@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Ban,
   ClipboardList,
+  ExternalLink,
   Eye,
   Info,
   LoaderCircle,
@@ -23,7 +24,7 @@ import { Link } from "react-router-dom";
 
 /** @typedef {{ id?: string, name?: string, document_number?: string, phone?: string }} Customer */
 /** @typedef {{ id?: string, product_id?: string | null, original_name: string, quantity: number, unit_amount?: number | null }} ReservationItem */
-/** @typedef {{ id: string, event_date: string, start_time?: string | null, end_time?: string | null, delivery_date?: string | null, delivery_time?: string | null, pickup_date?: string | null, pickup_time?: string | null, address?: string | null, venue_type?: string | null, notes?: string | null, cancellation_reason?: string | null, total_amount?: number | null, amount_paid?: number | null, amount_paid_cash?: number | null, amount_paid_pix?: number | null, amount_paid_other?: number | null, third_party_cost?: number | null, monitor_cost?: number | null, other_cost?: number | null, delivered?: boolean, picked_up?: boolean, status: string, customers?: Customer | Customer[], appointment_items?: ReservationItem[] }} Reservation */
+/** @typedef {{ id: string, message_id?: string | null, event_date: string, start_time?: string | null, end_time?: string | null, delivery_date?: string | null, delivery_time?: string | null, pickup_date?: string | null, pickup_time?: string | null, address?: string | null, venue_type?: string | null, notes?: string | null, cancellation_reason?: string | null, total_amount?: number | null, amount_paid?: number | null, amount_paid_cash?: number | null, amount_paid_pix?: number | null, amount_paid_other?: number | null, third_party_cost?: number | null, monitor_cost?: number | null, other_cost?: number | null, delivered?: boolean, picked_up?: boolean, status: string, customers?: Customer | Customer[], appointment_items?: ReservationItem[] }} Reservation */
 
 /** @param {string | null | undefined} value */
 function formatTime(value) {
@@ -228,6 +229,8 @@ export default function Reservations() {
   const [pendingAction, setPendingAction] = useState(null);
   const [cancellationReason, setCancellationReason] = useState("");
   const [statusBusy, setStatusBusy] = useState(false);
+  const [pendingDeleteReservation, setPendingDeleteReservation] = useState(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [editingReservation, setEditingReservation] = useState(null);
   const [financialDetailsReservation, setFinancialDetailsReservation] = useState(null);
   const [editData, setEditData] = useState(null);
@@ -256,7 +259,7 @@ export default function Reservations() {
       const { data, error } = await supabase
         .from("appointments")
         .select(
-          "id, event_date, start_time, end_time, delivery_date, delivery_time, pickup_date, pickup_time, address, venue_type, notes, cancellation_reason, cancelled_at, total_amount, amount_paid, amount_paid_cash, amount_paid_pix, amount_paid_other, third_party_cost, monitor_cost, other_cost, delivered, picked_up, status, customers(id, name, document_number, phone), appointment_items(id, product_id, quantity, original_name, unit_amount)",
+          "id, message_id, event_date, start_time, end_time, delivery_date, delivery_time, pickup_date, pickup_time, address, venue_type, notes, cancellation_reason, cancelled_at, total_amount, amount_paid, amount_paid_cash, amount_paid_pix, amount_paid_other, third_party_cost, monitor_cost, other_cost, delivered, picked_up, status, customers(id, name, document_number, phone), appointment_items(id, product_id, quantity, original_name, unit_amount)",
         )
         .order("event_date", { ascending: true });
       if (error) throw error;
@@ -375,6 +378,32 @@ export default function Reservations() {
       setNotice(`Não foi possível cancelar a reserva: ${error.message}`);
     } finally {
       setStatusBusy(false);
+    }
+  };
+
+  const performDelete = async () => {
+    if (!pendingDeleteReservation) return;
+    setDeleteBusy(true);
+    setNotice("");
+    try {
+      const { error } = await supabase.rpc("delete_appointment", {
+        p_appointment_id: pendingDeleteReservation.id,
+      });
+      if (error) throw error;
+      setPendingDeleteReservation(null);
+      if (editingReservation?.id === pendingDeleteReservation.id) {
+        setEditingReservation(null);
+        setEditData(null);
+      }
+      if (financialDetailsReservation?.id === pendingDeleteReservation.id) {
+        setFinancialDetailsReservation(null);
+      }
+      await load();
+      setNotice("Reserva excluída.");
+    } catch (error) {
+      setNotice(`Não foi possível excluir a reserva: ${error.message}`);
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -769,6 +798,17 @@ export default function Reservations() {
                         <td className="max-w-64 px-4 py-4">
                           <p className="font-medium text-slate-700">{reservation.address || "Endereço não informado"}</p>
                           <p className="mt-1 text-xs text-slate-500">{reservation.venue_type || "Tipo não informado"}</p>
+                          {reservation.address?.trim() && (
+                            <a
+                              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${reservation.address} ${reservation.venue_type || ""}`.trim())}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-[#008fc0] hover:underline"
+                              aria-label={`Visualizar endereço de ${customer?.name || "cliente"} no Google Maps`}
+                            >
+                              <ExternalLink size={13} /> Visualizar endereço no Maps
+                            </a>
+                          )}
                         </td>
                         <td className="max-w-56 whitespace-normal px-4 py-4 text-slate-600">{reservation.notes || "—"}{reservation.cancellation_reason && <p className="mt-2 text-xs font-semibold text-rose-700">Cancelamento: {reservation.cancellation_reason}</p>}</td>
                         <td className="max-w-64 whitespace-normal px-4 py-4">
@@ -819,6 +859,9 @@ export default function Reservations() {
                             <button type="button" onClick={() => openEditor(reservation)} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">
                               <Pencil size={14} /> Editar
                             </button>
+                            <button type="button" onClick={() => setPendingDeleteReservation(reservation)} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50" aria-label={`Excluir reserva de ${customer?.name || "cliente"}`} title="Excluir reserva">
+                              <Trash2 size={14} /> Excluir
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -839,6 +882,27 @@ export default function Reservations() {
         onReasonChange={setCancellationReason}
         onConfirm={performCancellation}
       />
+      {pendingDeleteReservation && (
+        <div className="fixed inset-0 z-[90] grid place-items-center bg-slate-950/55 p-4 backdrop-blur-sm">
+          <section role="alertdialog" aria-modal="true" aria-labelledby="delete-reservation-title" className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl sm:p-8">
+            <div className="flex items-start gap-4">
+              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-rose-100 text-rose-700"><Trash2 size={22} /></span>
+              <div>
+                <h2 id="delete-reservation-title" className="text-xl font-black text-slate-900">Excluir esta reserva?</h2>
+                <p className="mt-2 text-sm leading-relaxed text-slate-600">{formatPersonName(getCustomer(pendingDeleteReservation)?.name) || "Cliente não identificado"} · {formatDate(pendingDeleteReservation.event_date)}</p>
+              </div>
+            </div>
+            <p className="mt-5 rounded-2xl bg-rose-50 p-4 text-sm leading-relaxed text-rose-900">A reserva, os serviços e a mensagem importada serão removidos permanentemente. Contratos, recibos e lançamentos financeiros existentes serão mantidos, mas perderão o vínculo com esta reserva. Para manter o histórico completo, use <strong>Cancelar</strong> em vez de excluir.</p>
+            <div className="mt-6 flex flex-wrap justify-end gap-3">
+              <button type="button" onClick={() => setPendingDeleteReservation(null)} disabled={deleteBusy} className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Voltar</button>
+              <button type="button" onClick={performDelete} disabled={deleteBusy} className="inline-flex items-center gap-2 rounded-xl bg-rose-700 px-4 py-3 text-sm font-bold text-white hover:bg-rose-800 disabled:opacity-60">
+                {deleteBusy ? <LoaderCircle className="animate-spin" size={16} /> : <Trash2 size={16} />}
+                {deleteBusy ? "Excluindo..." : "Excluir permanentemente"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
       {financialDetailsReservation && (
         <div
           className="fixed inset-0 z-[70] grid place-items-center bg-slate-950/55 p-4 backdrop-blur-sm"
