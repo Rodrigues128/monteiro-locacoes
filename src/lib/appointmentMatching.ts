@@ -1,8 +1,34 @@
+export const EVENT_VENUE_TYPES = [
+  "Casa",
+  "Condomínio",
+  "Residencial",
+  "Espaço",
+  "Ar livre",
+  "Chácara",
+  "Comércio",
+  "Loja",
+  "Empresa",
+  "Mercado",
+];
+
+export function normalizeVenueType(value) {
+  const normalized = (value || "")
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("pt-BR");
+  return EVENT_VENUE_TYPES.find((option) => option
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("pt-BR") === normalized) || "";
+}
+
 export function reviewIssues(data, items) {
   const issues = [];
   if (!data.client?.name?.trim()) issues.push({ field: "cliente.nome", message: "Informe o nome do cliente." });
   if (!data.event?.date) issues.push({ field: "evento.data", message: "Informe a data do evento." });
   if (!data.event?.address?.trim()) issues.push({ field: "evento.endereco", message: "Informe o endereço do evento." });
+  if (!normalizeVenueType(data.event?.venue_type)) issues.push({ field: "evento.local", message: "Selecione o tipo de local do evento." });
   if (!items.length) issues.push({ field: "servicos", message: "Informe ao menos um serviço." });
   if (items.some((item) => !item.original_name?.trim())) {
     issues.push({ field: "servicos.nome", message: "Informe o nome de cada serviço." });

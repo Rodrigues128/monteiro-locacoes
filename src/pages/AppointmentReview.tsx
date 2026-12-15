@@ -9,7 +9,7 @@ import {
   Trash2,
   TriangleAlert,
 } from "lucide-react";
-import { reviewIssues } from "@/lib/appointmentMatching";
+import { EVENT_VENUE_TYPES, normalizeVenueType, reviewIssues } from "@/lib/appointmentMatching";
 import { formatPersonName as formatName, normalizeText } from "@/lib/appointmentParser";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { adminSupabase as supabase } from "@/lib/adminApi";
@@ -87,6 +87,7 @@ function formatReviewDraft(draft) {
       delivery_time: event.delivery_time || defaultDeliveryTime(event.start_time),
       pickup_date: event.pickup_date || event.date || "",
       pickup_time: event.pickup_time || event.end_time || "",
+      venue_type: normalizeVenueType(event.venue_type),
     },
     client: draft.client
       ? {
@@ -513,11 +514,17 @@ function Editor(
             </a>
           )}
         </div>
-        <Field
-          label="Local do evento"
-          value={draft.event?.venue_type}
-          onChange={(value) => change("event", "venue_type", value)}
-        />
+        <label className="block text-sm font-bold text-slate-700">
+          Tipo de local
+          <select
+            value={draft.event?.venue_type || ""}
+            onChange={(event) => change("event", "venue_type", event.target.value)}
+            className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-medium outline-none transition focus:border-[#00BFFF] focus:bg-white"
+          >
+            <option value="">Selecione o tipo de local</option>
+            {EVENT_VENUE_TYPES.map((venue) => <option key={venue} value={venue}>{venue}</option>)}
+          </select>
+        </label>
         <CurrencyField
           value={draft.total_amount}
           onChange={(value) =>
