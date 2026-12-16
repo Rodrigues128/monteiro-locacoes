@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   Ban,
+  Check,
   ClipboardList,
+  Copy,
   ExternalLink,
   Eye,
   Info,
@@ -59,6 +61,13 @@ function getWhatsAppUrl(phone) {
   if (!digits) return "";
   const number = digits.startsWith("55") ? digits : `55${digits}`;
   return `https://wa.me/${number}`;
+}
+
+function getMapsUrl(address, venueType) {
+  const query = `${address || ""} ${venueType || ""}`.trim();
+  return query
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`
+    : "";
 }
 
 function getNetAmount(reservation) {
@@ -226,6 +235,7 @@ export default function Reservations() {
   const [selectedEventDate, setSelectedEventDate] = useState("");
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
+  const [copiedReservationId, setCopiedReservationId] = useState("");
   const [pendingAction, setPendingAction] = useState(null);
   const [cancellationReason, setCancellationReason] = useState("");
   const [statusBusy, setStatusBusy] = useState(false);
@@ -560,6 +570,27 @@ export default function Reservations() {
     }
   };
 
+  const copyReservationDetails = async (reservation) => {
+    const customer = getCustomer(reservation);
+    const mapUrl = getMapsUrl(reservation.address, reservation.venue_type);
+    const lines = [
+      mapUrl || "Endereço não informado",
+      `${formatDate(reservation.delivery_date)} ${formatTime(reservation.delivery_time)} - ${formatPersonName(customer?.name) || "Cliente não identificado"} - ${customer?.phone || "WhatsApp não informado"}`,
+      ...(reservation.appointment_items || []).map((item) => `- ${item.quantity}× ${item.original_name}`),
+    ];
+
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      setCopiedReservationId(reservation.id);
+      setNotice("Dados da reserva copiados.");
+      window.setTimeout(() => {
+        setCopiedReservationId((current) => current === reservation.id ? "" : current);
+      }, 2000);
+    } catch {
+      setNotice("Não foi possível copiar. Verifique a permissão de área de transferência do navegador.");
+    }
+  };
+
   if (!isSupabaseConfigured)
     return (
       <main className="grid min-h-screen place-items-center p-5">
@@ -800,7 +831,7 @@ export default function Reservations() {
                           <p className="mt-1 text-xs text-slate-500">{reservation.venue_type || "Tipo não informado"}</p>
                           {reservation.address?.trim() && (
                             <a
-                              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${reservation.address} ${reservation.venue_type || ""}`.trim())}`}
+                              href={getMapsUrl(reservation.address, reservation.venue_type)}
                               target="_blank"
                               rel="noreferrer"
                               className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-[#008fc0] hover:underline"
@@ -861,6 +892,10 @@ export default function Reservations() {
                             </button>
                             <button type="button" onClick={() => setPendingDeleteReservation(reservation)} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50" aria-label={`Excluir reserva de ${customer?.name || "cliente"}`} title="Excluir reserva">
                               <Trash2 size={14} /> Excluir
+                            </button>
+                            <button type="button" onClick={() => copyReservationDetails(reservation)} className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-200 px-3 py-2 text-xs font-bold text-cyan-800 hover:bg-cyan-50" aria-label={`Copiar dados da reserva de ${customer?.name || "cliente"}`} title="Copiar dados para entrega">
+                              {copiedReservationId === reservation.id ? <Check size={14} /> : <Copy size={14} />}
+                              {copiedReservationId === reservation.id ? "Copiado" : "Copiar"}
                             </button>
                           </div>
                         </td>
