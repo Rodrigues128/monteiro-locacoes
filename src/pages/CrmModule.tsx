@@ -408,6 +408,8 @@ function CustomersModule() {
   const [openForm, setOpenForm] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [pending, setPending] = useState(false);
+  const [pendingDeleteCustomer, setPendingDeleteCustomer] = useState<Customer | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
 
   const load = async () => {
@@ -478,6 +480,47 @@ function CustomersModule() {
       });
     } finally {
       setPending(false);
+    }
+  };
+
+  const deleteCustomer = async () => {
+    if (!pendingDeleteCustomer) return;
+    setDeleteBusy(true);
+    setNotice(null);
+    try {
+      const { data: appointments, error: appointmentsError } = await supabase!
+        .from("appointments")
+        .select("id")
+        .eq("customer_id", pendingDeleteCustomer.id)
+        .limit(1);
+      if (appointmentsError) throw appointmentsError;
+      if (appointments?.length) {
+        setNotice({
+          tone: "error",
+          message: "Este cliente tem reservas vinculadas e não pode ser excluído. Exclua as reservas de teste primeiro ou mantenha o cadastro para preservar o histórico.",
+        });
+        setPendingDeleteCustomer(null);
+        return;
+      }
+
+      const { error } = await supabase!
+        .from("customers")
+        .delete()
+        .eq("id", pendingDeleteCustomer.id);
+      if (error) throw error;
+      setCustomers((current) => current.filter((customer) => customer.id !== pendingDeleteCustomer.id));
+      setPendingDeleteCustomer(null);
+      setNotice({
+        tone: "success",
+        message: "Cadastro do cliente excluído. Orçamentos, contratos e recibos relacionados permanecem salvos sem vínculo com este cliente.",
+      });
+    } catch (error) {
+      setNotice({
+        tone: "error",
+        message: `Não foi possível excluir o cliente: ${getErrorMessage(error)}`,
+      });
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -592,6 +635,15 @@ function CustomersModule() {
                       >
                         <Pencil size={14} /> Editar
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setPendingDeleteCustomer(customer)}
+                        className="ml-2 inline-flex items-center gap-2 rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-50"
+                        aria-label={`Excluir cadastro de ${customer.name}`}
+                        title="Excluir cliente"
+                      >
+                        <Trash2 size={14} /> Excluir
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -606,6 +658,34 @@ function CustomersModule() {
           )}
         </div>
       </Panel>
+      {pendingDeleteCustomer && (
+        <div className="fixed inset-0 z-[80] grid place-items-center bg-slate-950/50 p-4" role="presentation">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-customer-title"
+            className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start gap-4">
+              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-rose-50 text-rose-700"><Trash2 size={22} /></span>
+              <div>
+                <h2 id="delete-customer-title" className="text-xl font-black text-slate-900">Excluir este cliente?</h2>
+                <p className="mt-1 text-sm text-slate-500">{pendingDeleteCustomer.name}</p>
+              </div>
+            </div>
+            <p className="mt-5 rounded-2xl bg-rose-50 p-4 text-sm leading-relaxed text-rose-800">
+              O cadastro será removido. Orçamentos, contratos e recibos existentes serão mantidos, mas ficarão sem vínculo com o cliente. Clientes com reservas vinculadas não podem ser excluídos para preservar o histórico.
+            </p>
+            <div className="mt-6 flex flex-col-reverse justify-end gap-3 sm:flex-row">
+              <button type="button" disabled={deleteBusy} onClick={() => setPendingDeleteCustomer(null)} className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-60">Voltar</button>
+              <button type="button" disabled={deleteBusy} onClick={deleteCustomer} className="inline-flex items-center justify-center gap-2 rounded-xl bg-rose-700 px-5 py-3 text-sm font-bold text-white hover:bg-rose-800 disabled:opacity-60">
+                {deleteBusy ? <LoaderCircle size={16} className="animate-spin" /> : <Trash2 size={16} />}
+                {deleteBusy ? "Excluindo..." : "Excluir cliente"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </>
   );
 }
