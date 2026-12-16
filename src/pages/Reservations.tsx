@@ -66,7 +66,7 @@ function getWhatsAppUrl(phone) {
 function getMapsUrl(address, venueType) {
   const query = `${address || ""} ${venueType || ""}`.trim();
   return query
-    ? `https://maps.google.com/?q=${encodeURIComponent(query)}`
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`
     : "";
 }
 
@@ -573,12 +573,12 @@ export default function Reservations() {
   const copyReservationDetails = async (reservation) => {
     const customer = getCustomer(reservation);
     const mapUrl = getMapsUrl(reservation.address, reservation.venue_type);
-    const firstName = formatPersonName(customer?.name).split(/\s+/)[0];
+    const shortName = formatPersonName(customer?.name).split(/\s+/).filter(Boolean).slice(0, 2).join(" ");
     const phone = String(customer?.phone || "").replace(/\D/g, "");
     const lines = [
       mapUrl || "Endereço não informado",
-      `${formatTime(reservation.delivery_time)} - ${firstName || "Cliente não identificado"} - ${phone || "WhatsApp não informado"}`,
-      ...(reservation.appointment_items || []).map((item) => `* ${item.quantity}× ${item.original_name}`),
+      `${formatDate(reservation.delivery_date)} ${formatTime(reservation.delivery_time)} - ${shortName || "Cliente não identificado"} - ${phone || "WhatsApp não informado"}`,
+      ...(reservation.appointment_items || []).map((item) => `• ${item.quantity}× ${item.original_name}`),
       ...(reservation.notes?.trim() ? [`OBS: ${reservation.notes.trim()}`] : []),
     ];
 
