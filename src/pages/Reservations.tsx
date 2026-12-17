@@ -570,24 +570,26 @@ export default function Reservations() {
     }
   };
 
-  const copyReservationDetails = async (reservation) => {
+  const copyReservationDetails = async (reservation, routeType) => {
     const customer = getCustomer(reservation);
     const mapUrl = getMapsUrl(reservation.address, reservation.venue_type);
     const shortName = formatPersonName(customer?.name).split(/\s+/).filter(Boolean).slice(0, 2).join(" ");
     const phone = String(customer?.phone || "").replace(/\D/g, "");
+    const routeTime = routeType === "delivery" ? reservation.delivery_time : reservation.pickup_time;
     const lines = [
       mapUrl || "Endereço não informado",
-      `${formatDate(reservation.delivery_date)} ${formatTime(reservation.delivery_time)} - ${shortName || "Cliente não identificado"} - ${phone || "WhatsApp não informado"}`,
+      `${formatDate(reservation.delivery_date)} ${formatTime(routeTime)} - ${shortName || "Cliente não identificado"} - ${phone || "WhatsApp não informado"}`,
       ...(reservation.appointment_items || []).map((item) => `• ${item.quantity}× ${item.original_name}`),
       ...(reservation.notes?.trim() ? [`OBS: ${reservation.notes.trim()}`] : []),
     ];
 
     try {
       await navigator.clipboard.writeText(lines.join("\n"));
-      setCopiedReservationId(reservation.id);
-      setNotice("Dados da reserva copiados.");
+      const copiedKey = `${reservation.id}:${routeType}`;
+      setCopiedReservationId(copiedKey);
+      setNotice(`Rota de ${routeType === "delivery" ? "entrega" : "retirada"} copiada.`);
       window.setTimeout(() => {
-        setCopiedReservationId((current) => current === reservation.id ? "" : current);
+        setCopiedReservationId((current) => current === copiedKey ? "" : current);
       }, 2000);
     } catch {
       setNotice("Não foi possível copiar. Verifique a permissão de área de transferência do navegador.");
@@ -896,9 +898,13 @@ export default function Reservations() {
                             <button type="button" onClick={() => setPendingDeleteReservation(reservation)} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50" aria-label={`Excluir reserva de ${customer?.name || "cliente"}`} title="Excluir reserva">
                               <Trash2 size={14} /> Excluir
                             </button>
-                            <button type="button" onClick={() => copyReservationDetails(reservation)} className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-200 px-3 py-2 text-xs font-bold text-cyan-800 hover:bg-cyan-50" aria-label={`Copiar dados da reserva de ${customer?.name || "cliente"}`} title="Copiar dados para entrega">
-                              {copiedReservationId === reservation.id ? <Check size={14} /> : <Copy size={14} />}
-                              {copiedReservationId === reservation.id ? "Copiado" : "Copiar"}
+                            <button type="button" onClick={() => copyReservationDetails(reservation, "delivery")} className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-200 px-3 py-2 text-xs font-bold text-cyan-800 hover:bg-cyan-50" aria-label={`Copiar rota de entrega de ${customer?.name || "cliente"}`} title="Copiar rota de entrega">
+                              {copiedReservationId === `${reservation.id}:delivery` ? <Check size={14} /> : <Copy size={14} />}
+                              {copiedReservationId === `${reservation.id}:delivery` ? "Copiado" : "Entrega"}
+                            </button>
+                            <button type="button" onClick={() => copyReservationDetails(reservation, "pickup")} className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 px-3 py-2 text-xs font-bold text-indigo-800 hover:bg-indigo-50" aria-label={`Copiar rota de retirada de ${customer?.name || "cliente"}`} title="Copiar rota de retirada">
+                              {copiedReservationId === `${reservation.id}:pickup` ? <Check size={14} /> : <Copy size={14} />}
+                              {copiedReservationId === `${reservation.id}:pickup` ? "Copiado" : "Retirada"}
                             </button>
                           </div>
                         </td>
