@@ -578,7 +578,7 @@ export default function Reservations() {
     const routeTime = routeType === "delivery" ? reservation.delivery_time : reservation.pickup_time;
     const lines = [
       mapUrl || "Endereço não informado",
-      `${formatDate(reservation.delivery_date)} ${formatTime(routeTime)} - ${shortName || "Cliente não identificado"} - ${phone || "WhatsApp não informado"}`,
+      `${formatTime(routeTime)} - ${shortName || "Cliente não identificado"} - ${phone || "WhatsApp não informado"}`,
       ...(reservation.appointment_items || []).map((item) => `• ${item.quantity}× ${item.original_name}`),
       ...(reservation.notes?.trim() ? [`OBS: ${reservation.notes.trim()}`] : []),
     ];
