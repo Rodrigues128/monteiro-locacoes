@@ -361,6 +361,59 @@ export default function Reservations() {
     return clients.size;
   }, [reservations, selectedEventDate]);
 
+  const copyDayMaterials = async (detailByCustomer) => {
+    if (!selectedEventDate) return;
+    const dayReservations = reservations
+      .filter((reservation) => reservation.event_date === selectedEventDate && getDerivedStatus(reservation) !== "cancelled")
+      .sort((a, b) => (a.delivery_time || "").localeCompare(b.delivery_time || ""));
+    const headingDate = selectedEventDate.split("-").reverse().map((part, index) => index === 0 ? part : part.slice(-2)).join(".");
+    const lines = [`*BRINQUEDOS ALUGADOS ${headingDate}*`, "", `Clientes: ${selectedDayClientCount || 0}`, ""];
+
+    if (detailByCustomer) {
+      const customers = new Map();
+      dayReservations.forEach((reservation) => {
+        const customer = getCustomer(reservation);
+        const key = customer?.id || customer?.phone || customer?.name?.trim().toLocaleLowerCase("pt-BR") || reservation.id;
+        if (!customers.has(key)) customers.set(key, { name: customer?.name || "Cliente não identificado", items: new Map() });
+        const customerGroup = customers.get(key);
+        (reservation.appointment_items || []).forEach((item) => {
+          const name = item.original_name.trim();
+          const itemKey = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR").replace(/\s+/g, " ");
+          const existing = customerGroup.items.get(itemKey);
+          if (existing) existing.quantity += Number(item.quantity) || 0;
+          else customerGroup.items.set(itemKey, { name, quantity: Number(item.quantity) || 0 });
+        });
+      });
+      customers.forEach((customer) => {
+        lines.push(formatPersonName(customer.name));
+        customer.items.forEach((item) => lines.push(`• ${item.quantity}× ${item.name}`));
+        lines.push("");
+      });
+    } else {
+      const materials = new Map();
+      dayReservations.forEach((reservation) => {
+        (reservation.appointment_items || []).forEach((item) => {
+          const name = item.original_name.trim();
+          const itemKey = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR").replace(/\s+/g, " ");
+          const existing = materials.get(itemKey);
+          if (existing) existing.quantity += Number(item.quantity) || 0;
+          else materials.set(itemKey, { name, quantity: Number(item.quantity) || 0 });
+        });
+      });
+      materials.forEach((item) => lines.push(`- ${item.quantity} ${item.name}`));
+    }
+
+    const copyKey = detailByCustomer ? "day:detail" : "day:summary";
+    try {
+      await navigator.clipboard.writeText(lines.join("\n").trim());
+      setCopiedReservationId(copyKey);
+      setNotice(`Lista ${detailByCustomer ? "detalhada" : "simplificada"} dos materiais copiada.`);
+      window.setTimeout(() => setCopiedReservationId((current) => current === copyKey ? "" : current), 2000);
+    } catch {
+      setNotice("Não foi possível copiar a lista. Verifique a permissão de área de transferência do navegador.");
+    }
+  };
+
   const performCancellation = async () => {
     if (!pendingAction?.reservation || cancellationReason.trim().length < 3) {
       setNotice("Informe o motivo do cancelamento.");
@@ -722,6 +775,16 @@ export default function Reservations() {
             {selectedEventDate && <button type="button" onClick={() => setSelectedEventDate("")} className="rounded-xl px-3 py-2 text-sm font-bold text-[#008fc0] hover:bg-cyan-50">Limpar dia</button>}
             <p className="pb-2 text-xs text-slate-500">{selectedEventDate ? `Exibindo reservas de ${formatDate(selectedEventDate)}` : "Sem dia selecionado: exibindo o mês inteiro, inclusive concluídas."}</p>
             {selectedEventDate && <div className="rounded-xl bg-cyan-50 px-4 py-2 text-sm font-bold text-cyan-900">{selectedDayClientCount} cliente(s) com reserva neste dia</div>}
+            {selectedEventDate && <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => copyDayMaterials(false)} className="inline-flex items-center gap-2 rounded-xl border border-cyan-200 bg-cyan-50 px-4 py-2 text-sm font-bold text-cyan-900 hover:bg-cyan-100">
+                {copiedReservationId === "day:summary" ? <Check size={15} /> : <Copy size={15} />}
+                {copiedReservationId === "day:summary" ? "Resumo copiado" : "Copiar materiais do dia"}
+              </button>
+              <button type="button" onClick={() => copyDayMaterials(true)} className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-sm font-bold text-indigo-900 hover:bg-indigo-100">
+                {copiedReservationId === "day:detail" ? <Check size={15} /> : <Copy size={15} />}
+                {copiedReservationId === "day:detail" ? "Detalhamento copiado" : "Copiar por cliente"}
+              </button>
+            </div>}
           </div>
           <div className="group relative mt-3 flex justify-end">
             <button
