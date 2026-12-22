@@ -647,6 +647,10 @@ export default function AppointmentReview() {
   );
   const [error, setError] = useState("");
   const [deletingId, setDeletingId] = useState("");
+  const [pendingDeleteMessage, setPendingDeleteMessage] = useState<{
+    id: string;
+    extracted_data?: { client?: { name?: string } };
+  } | null>(null);
 
   const load = async () => {
     try {
@@ -671,9 +675,14 @@ export default function AppointmentReview() {
   };
 
   const deleteMessage = async (message: { id: string; extracted_data?: { client?: { name?: string } } }) => {
-    const clientName = formatName(message.extracted_data?.client?.name) || "esta mensagem";
-    if (!window.confirm(`Excluir a revisão de ${clientName}? A mensagem e os serviços importados serão apagados. Essa ação não pode ser desfeita.`)) return;
+    setPendingDeleteMessage(message);
+  };
+
+  const confirmDeleteMessage = async () => {
+    if (!pendingDeleteMessage) return;
+    const message = pendingDeleteMessage;
     setDeletingId(message.id);
+    setPendingDeleteMessage(null);
     setError("");
     try {
       const { error: deleteError } = await supabase.from("appointment_messages").delete().eq("id", message.id);
@@ -811,6 +820,24 @@ export default function AppointmentReview() {
           </div>
         )}
       </div>
+      {pendingDeleteMessage && (
+        <div className="fixed inset-0 z-[90] grid place-items-center bg-slate-950/55 p-4 backdrop-blur-sm">
+          <section role="alertdialog" aria-modal="true" aria-labelledby="delete-review-title" className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl sm:p-8">
+            <div className="flex items-start gap-4">
+              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-rose-100 text-rose-700"><Trash2 size={22} /></span>
+              <div>
+                <h2 id="delete-review-title" className="text-xl font-black text-slate-900">Excluir esta revisão?</h2>
+                <p className="mt-2 text-sm leading-relaxed text-slate-600">{formatName(pendingDeleteMessage.extracted_data?.client?.name) || "Cliente não identificado"}</p>
+              </div>
+            </div>
+            <p className="mt-5 rounded-2xl bg-rose-50 p-4 text-sm leading-relaxed text-rose-900">A mensagem e os serviços importados serão apagados. Essa ação não pode ser desfeita.</p>
+            <div className="mt-6 flex flex-wrap justify-end gap-3">
+              <button type="button" onClick={() => setPendingDeleteMessage(null)} className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50">Voltar</button>
+              <button type="button" onClick={confirmDeleteMessage} className="inline-flex items-center gap-2 rounded-xl bg-rose-700 px-4 py-3 text-sm font-bold text-white hover:bg-rose-800"><Trash2 size={16} /> Excluir revisão</button>
+            </div>
+          </section>
+        </div>
+      )}
     </AdminWorkspace>
   );
 }
