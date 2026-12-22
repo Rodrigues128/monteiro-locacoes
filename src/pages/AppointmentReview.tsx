@@ -14,6 +14,7 @@ import { formatPersonName as formatName, normalizeText } from "@/lib/appointment
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { adminSupabase as supabase } from "@/lib/adminApi";
 import AdminWorkspace from "@/components/admin/AdminWorkspace";
+import ActionNotice from "@/components/admin/ActionNotice";
 import { Link } from "react-router-dom";
 
 /** @typedef {{ name?: string, document_number?: string, phone?: string, phone_numbers?: string[] }} ClientData */
@@ -629,10 +630,8 @@ function Editor(
           )}{" "}
           Salvar como agendamento
         </button>
-        {notice && (
-          <p className="text-sm font-semibold text-slate-600">{notice}</p>
-        )}
       </div>
+      {notice && <ActionNotice message={notice} onDismiss={() => setNotice("")} />}
     </section>
   );
 }

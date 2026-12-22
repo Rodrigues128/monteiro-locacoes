@@ -16,6 +16,7 @@ import { reviewIssues } from "@/lib/appointmentMatching";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { adminSupabase as supabase } from "@/lib/adminApi";
 import AdminWorkspace from "@/components/admin/AdminWorkspace";
+import ActionNotice from "@/components/admin/ActionNotice";
 import { Link } from "react-router-dom";
 
 const example = `🎡 *_DADOS PARA AGENDAMENTO_* 🎡
@@ -303,7 +304,7 @@ export default function AppointmentImport() {
           }).eq("id", saved.id);
           throw confirmError;
         }
-        setNotice(`Reserva criada com sucesso (#${appointmentId}).`);
+        setNotice("Reserva criada com sucesso e adicionada à lista de reservas.");
       } else {
         setNotice("Mensagem enviada para a fila de revisão. Complete os dados e os serviços para criar a reserva.");
       }
@@ -429,11 +430,6 @@ export default function AppointmentImport() {
                 </button>
               )}
             </div>
-            {notice && (
-              <p className="mt-4 rounded-xl bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-700">
-                {notice}
-              </p>
-            )}
           </section>
           {result ? (
             <Summary result={result} products={products} selections={serviceSelections} onSelectionChange={changeServiceSelection} readyToReserve={readyToReserve} />
@@ -453,6 +449,7 @@ export default function AppointmentImport() {
           )}
         </div>
       </div>
+      {notice && <ActionNotice message={notice} onDismiss={() => setNotice("")} />}
     </AdminWorkspace>
   );
 }

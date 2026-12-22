@@ -22,6 +22,7 @@ import { formatPersonName } from "@/lib/appointmentParser";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { adminSupabase as supabase } from "@/lib/adminApi";
 import AdminWorkspace from "@/components/admin/AdminWorkspace";
+import ActionNotice from "@/components/admin/ActionNotice";
 import { Link } from "react-router-dom";
 
 /** @typedef {{ id?: string, name?: string, document_number?: string, phone?: string }} Customer */
@@ -829,12 +830,6 @@ export default function Reservations() {
           </div>
         </section>
 
-        {notice && (
-          <p className="mt-5 rounded-2xl bg-slate-950 px-4 py-3 text-sm font-semibold text-white">
-            {notice}
-          </p>
-        )}
-
         {loading ? (
           <div className="mt-8 grid min-h-64 place-items-center rounded-3xl bg-white">
             <LoaderCircle className="animate-spin text-[#00BFFF]" size={28} />
@@ -1151,6 +1146,7 @@ export default function Reservations() {
           </section>
         </div>
       )}
+      {notice && <ActionNotice message={notice} onDismiss={() => setNotice("")} />}
     </AdminWorkspace>
   );
 }
