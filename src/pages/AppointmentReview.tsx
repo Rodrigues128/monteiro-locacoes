@@ -18,7 +18,7 @@ import { Link } from "react-router-dom";
 
 /** @typedef {{ name?: string, document_number?: string, phone?: string, phone_numbers?: string[] }} ClientData */
 /** @typedef {{ date?: string, start_time?: string, end_time?: string, delivery_date?: string, delivery_time?: string, pickup_date?: string, pickup_time?: string, address?: string, venue_type?: string }} EventData */
-/** @typedef {{ client?: ClientData, event?: EventData, total_amount?: number | null }} AppointmentDraft */
+/** @typedef {{ client?: ClientData, event?: EventData, total_amount?: number | null, notes?: string | null }} AppointmentDraft */
 /** @typedef {{ id: string, original_name: string, normalized_name?: string, product_id: string | null, match_type: string, confidence: number | null, needs_review: boolean, quantity?: number }} MessageItem */
 /** @typedef {{ id: string, status: string, original_text: string, extracted_data: AppointmentDraft, appointment_message_items: MessageItem[] }} AppointmentMessage */
 
@@ -534,6 +534,13 @@ function Editor(
             }))
           }
         />
+        <div className="sm:col-span-2">
+          <Field
+            label="Observações"
+            value={draft.notes || ""}
+            onChange={(value) => setDraft((current) => ({ ...current, notes: value || null }))}
+          />
+        </div>
       </div>
 
       <div className="mt-8 border-t border-slate-100 pt-6">

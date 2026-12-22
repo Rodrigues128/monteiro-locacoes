@@ -98,7 +98,22 @@ function isDivider(line) {
   return value.length >= 3 && /^[\p{P}\p{S}_\s]+$/u.test(value);
 }
 
-function services(lines) {
+function catalogServiceName(value) {
+  const normalized = normalizeText(value).replace(/\s+/g, " ").trim();
+  if (/^(?:jogos?|jogos? de mesas?(?: e cadeiras?)?|mesas? e cadeiras?)$/.test(normalized)) {
+    return "Kit Mesas & Cadeiras";
+  }
+  return value;
+}
+
+function towelService(value) {
+  const match = value.match(/^toalhas?(?:\s*\(([^()]*)\)|\s+(.+))?$/i);
+  if (!match) return { name: value, color: null };
+  const color = clean(match[1] || match[2] || "");
+  return { name: "Toalhas", color: color || null };
+}
+
+function services(lines, serviceNotes) {
   const serviceHeading = /^(?:servicos?|produtos?|itens|brinquedos|atracoes|locacoes?|estrutura|pedido|pacote|combo)(?:\s+(?:do|da|para)\s+(?:festa|reserva|mensagem|evento|cliente))?\s*[:：=]?\s*(.*)$/i;
   const start = lines.findIndex((line) => serviceHeading.test(normalizeText(clean(line))));
   const explicitStart = start >= 0;
@@ -115,18 +130,35 @@ function services(lines) {
     const heading = explicitStart && index === 0 ? clean(line).match(serviceHeading) : null;
     const candidate = heading?.[1] || (explicitStart || /^\s*(?:[-•▪◦✓✔]|\d+[.)-])\s+/.test(line) ? line : "");
     const serviceText = clean(candidate.replace(/^\s*(?:[-•▪◦✓✔]|\d+[.)-])\s*/, "").replace(/\s*[=–—]\s*(?:R\$\s*)?[\d.,]+\s*$/, ""));
-    const gameAndTowels = serviceText.match(/^(\d+)\s*(?:x|×)?\s*jogos?\s+com\s+toalhas?\s+(.+)$/i);
+    const gameAndTowels = serviceText.match(/^(\d+)\s*(?:x|×)?\s*jogos?\s+com\s+(?:(\d+)\s*(?:x|×)?\s*)?toalhas?(?:\s*\(([^()]*)\)|\s+(.+))?$/i);
     if (gameAndTowels) {
-      found.push({ original_name: "Jogos", normalized_name: normalizeText("Jogos"), quantity: Number(gameAndTowels[1]) });
-      found.push({ original_name: `Toalhas ${gameAndTowels[2]}`, normalized_name: normalizeText(`Toalhas ${gameAndTowels[2]}`), quantity: 1 });
+      found.push({ original_name: "Kit Mesas & Cadeiras", normalized_name: normalizeText("Kit Mesas & Cadeiras"), quantity: Number(gameAndTowels[1]) });
+      const towel = towelService(`Toalhas${gameAndTowels[3] ? ` (${gameAndTowels[3]})` : gameAndTowels[4] ? ` ${gameAndTowels[4]}` : ""}`);
+      found.push({ original_name: towel.name, normalized_name: normalizeText(towel.name), quantity: Number(gameAndTowels[2] || gameAndTowels[1]) });
+      if (towel.color) serviceNotes.push(`Cor da toalha: ${towel.color}`);
       continue;
     }
-    const quantityMatch = serviceText.match(/^(\d+)\s*(?:x|×)?\s+(.+)$/i);
-    const quantity = quantityMatch ? Math.max(1, Number(quantityMatch[1])) : 1;
-    const originalName = quantityMatch ? clean(quantityMatch[2]) : serviceText;
-    if (originalName && !/^(?:servicos?|produtos?|itens|brinquedos|atracoes|locacoes?|estrutura|pedido|pacote|combo)$/i.test(normalizeText(originalName))) {
-      found.push({ original_name: originalName, normalized_name: normalizeText(originalName), quantity });
-    }
+    const parts = serviceText.split(/\s+\+\s+/).map(clean).filter(Boolean);
+    const parsedParts = parts.map((part) => {
+      const quantityMatch = part.match(/^(\d+)\s*(?:x|×)?\s+(.+)$/i);
+      return {
+        explicitQuantity: Boolean(quantityMatch),
+        quantity: quantityMatch ? Math.max(1, Number(quantityMatch[1])) : 1,
+        name: quantityMatch ? clean(quantityMatch[2]) : part,
+      };
+    });
+    const gamesQuantity = parsedParts.find((part) => /^jogos?$/i.test(normalizeText(part.name)))?.quantity;
+    parsedParts.forEach((part) => {
+      const towel = towelService(part.name);
+      const originalName = towel.name === "Toalhas" ? towel.name : catalogServiceName(part.name);
+      const quantity = towel.name === "Toalhas" && !part.explicitQuantity && gamesQuantity
+        ? gamesQuantity
+        : part.quantity;
+      if (towel.color) serviceNotes.push(`Cor da toalha: ${towel.color}`);
+      if (originalName && !/^(?:servicos?|produtos?|itens|brinquedos|atracoes|locacoes?|estrutura|pedido|pacote|combo)$/i.test(normalizeText(originalName))) {
+        found.push({ original_name: originalName, normalized_name: normalizeText(originalName), quantity });
+      }
+    });
   }
   return found.reduce((servicesFound, item) => {
     const existing = servicesFound.find((candidate) => candidate.normalized_name === item.normalized_name);
@@ -169,10 +201,15 @@ export function parseAppointmentMessage(originalText) {
   const address = multilineLabel(lines, ["endere[cç]o", "endere[cç]o\\s+(?:do|da)\\s+(?:evento|festa|entrega)", "localiza[cç][aã]o"]).join(" ")
     || label(fieldLines, ["endere[cç]o", "endere[cç]o\\s+(?:do|da)\\s+(?:evento|festa|entrega)", "localiza[cç][aã]o"])
     || null;
+  const serviceNotes = [];
+  const observationLines = lines.map(clean).filter((line) => /^obs(?:erva[cç][aã]o)?\b/i.test(line))
+    .map((line) => clean(line.replace(/^obs(?:erva[cç][aã]o)?\b\s*[:：=]?\s*/i, "")))
+    .filter(Boolean);
   const result = {
     client: { name: formatPersonName(label(fieldLines, ["nome(?:\\s+(?:do|da)\\s+)?(?:cliente|contratante)?", "cliente", "contratante", "respons[aá]vel"])), document_number: documentNumber, phone, phone_numbers: [...new Set(phoneValues)] },
     event: { date: dateValue, delivery_date: deliveryDate, pickup_date: pickupDate, address, venue_type: label(fieldLines, ["local(?:\\s*\\([^)]*\\))?", "tipo\\s+de\\s+local", "espa[cç]o"]), start_time: startTime, end_time: endTime, delivery_time: deliveryTime, pickup_time: pickupTime },
-    services: services(lines),
+    services: services(lines, serviceNotes),
+    notes: [...new Set([...observationLines, ...serviceNotes])].join("; ") || null,
     total_amount: amount(label(fieldLines, ["valor(?:\\s+(?:total|do\\s+evento|da\\s+loca[cç][aã]o))?", "total(?:\\s+(?:geral|da\\s+reserva))?", "or[cç]amento"])),
     issues: [],
   };
