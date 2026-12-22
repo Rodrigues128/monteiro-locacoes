@@ -41,6 +41,24 @@ VALOR: R$ 250,00
 ━━━━━━━━━━━━━━━
 🎡 MONTEIRO LOCAÇÕES 🎡`;
 
+function findCatalogProduct(products, service) {
+  const exactMatch = products.find((product) => normalizeText(product.name) === service.normalized_name);
+  if (exactMatch) return exactMatch;
+
+  const isTableAndChairSet = /^(?:kit\s+)?mesas?\s*(?:&|e)\s*cadeiras?$/.test(service.normalized_name)
+    || /^(?:jogos?|jogos?\s+de\s+mesas?(?:\s+e\s+cadeiras?)?)$/.test(service.normalized_name);
+  if (!isTableAndChairSet) return null;
+
+  const equivalentProducts = products.filter((product) => {
+    const name = normalizeText(product.name);
+    return name.includes("mesa") && name.includes("cadeira");
+  });
+  return equivalentProducts.find((product) => normalizeText(product.name).includes("jogo"))
+    || equivalentProducts.find((product) => normalizeText(product.name).startsWith("kit "))
+    || equivalentProducts[0]
+    || null;
+}
+
 function Summary({ result, products, selections, onSelectionChange, readyToReserve }) {
   const data = [
     ["Cliente", result.client.name],
@@ -179,7 +197,7 @@ export default function AppointmentImport() {
     const parsed = parseAppointmentMessage(message);
     setResult(parsed);
     setServiceSelections(parsed.services.map((service) => ({
-      product_id: products.find((product) => normalizeText(product.name) === service.normalized_name)?.id || "",
+      product_id: findCatalogProduct(products, service)?.id || "",
       quantity: service.quantity || 1,
     })));
   };
