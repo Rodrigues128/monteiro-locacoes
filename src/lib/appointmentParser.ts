@@ -207,7 +207,7 @@ export function parseAppointmentMessage(originalText) {
     .filter(Boolean);
   const result = {
     client: { name: formatPersonName(label(fieldLines, ["nome(?:\\s+(?:do|da)\\s+)?(?:cliente|contratante)?", "cliente", "contratante", "respons[aá]vel"])), document_number: documentNumber, phone, phone_numbers: [...new Set(phoneValues)] },
-    event: { date: dateValue, delivery_date: deliveryDate, pickup_date: pickupDate, address, venue_type: label(fieldLines, ["local(?:\\s*\\([^)]*\\))?", "tipo\\s+de\\s+local", "espa[cç]o"]), start_time: startTime, end_time: endTime, delivery_time: deliveryTime, pickup_time: pickupTime },
+    event: { date: dateValue, delivery_date: deliveryDate, pickup_date: pickupDate, address, venue_type: label(fieldLines, ["local(?:\\s*\\([^)]*\\))?", "tipo\\s+de\\s+local", "espa[cç]o", "casa\\s+ou\\s+espa[cç]o\\s+alugado\\s*\\??"]), start_time: startTime, end_time: endTime, delivery_time: deliveryTime, pickup_time: pickupTime },
     services: services(lines, serviceNotes),
     notes: [...new Set([...observationLines, ...serviceNotes])].join("; ") || null,
     total_amount: amount(label(fieldLines, ["valor(?:\\s+(?:total|do\\s+evento|da\\s+loca[cç][aã]o))?", "total(?:\\s+(?:geral|da\\s+reserva))?", "or[cç]amento"])),
