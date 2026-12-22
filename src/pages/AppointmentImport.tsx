@@ -239,15 +239,22 @@ export default function AppointmentImport() {
       const contentHash = await hashAppointmentMessage(message);
       const { data: existing, error: duplicateError } = await supabase
         .from("appointment_messages")
-        .select("id")
+        .select("id, status")
         .eq("source", "manual")
         .eq("content_hash", contentHash)
         .limit(1);
       if (duplicateError) throw duplicateError;
       if (existing?.length) {
-        setNotice(
-          "Esta mesma mensagem já foi importada e está na fila de revisão.",
-        );
+        const existingStatus = existing[0].status;
+        if (["pending_review", "ready_to_confirm"].includes(existingStatus)) {
+          setNotice("Esta mensagem já está na fila de revisão.");
+        } else if (["confirmed", "completed"].includes(existingStatus)) {
+          setNotice("Esta mensagem já foi convertida em reserva. Confira na tela Reservas.");
+        } else if (existingStatus === "cancelled") {
+          setNotice("Esta mensagem já foi importada, mas a reserva foi cancelada.");
+        } else {
+          setNotice("Esta mensagem já foi importada anteriormente.");
+        }
         return;
       }
       const shouldCreateReservation = readyToReserve;
