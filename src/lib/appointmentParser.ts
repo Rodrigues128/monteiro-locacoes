@@ -1,3 +1,5 @@
+import { normalizeVenueType } from "./appointmentMatching";
+
 function clean(value) {
   return value
     .replace(/[*_~`]/g, "")
@@ -19,11 +21,17 @@ export function formatPersonName(value) {
 
 function label(lines, names) {
   const expression = new RegExp(`^(?:${names.join("|")})$`, "i");
+  const prefixExpression = new RegExp(`^(?:${names.join("|")})\\s+(.+)$`, "i");
   for (const line of lines) {
     const value = clean(line);
     const separator = value.search(/[:：=]/);
-    if (separator < 0) continue;
-    if (expression.test(normalizeText(value.slice(0, separator)))) return clean(value.slice(separator + 1)) || null;
+    if (separator >= 0 && expression.test(normalizeText(value.slice(0, separator)))) {
+      return clean(value.slice(separator + 1)) || null;
+    }
+    if (separator < 0) {
+      const prefix = prefixExpression.exec(value);
+      if (prefix) return clean(prefix[1]) || null;
+    }
   }
   return null;
 }
@@ -58,15 +66,28 @@ function date(value, referenceYear = null) {
     return formatDate(year, month, day);
   }
   const shortNumeric = value?.match(/\b(\d{1,2})\s*[./-]\s*(\d{1,2})\b/);
-  if (shortNumeric && referenceYear) {
-    return formatDate(Number(referenceYear), Number(shortNumeric[2]), Number(shortNumeric[1]));
+  if (shortNumeric) {
+    return formatDate(Number(referenceYear || new Date().getFullYear()), Number(shortNumeric[2]), Number(shortNumeric[1]));
   }
   const textual = normalizeText(value || "").match(/(\d{1,2})\s+(?:de\s+)?([a-z]+)(?:\s+(?:de\s+)?(\d{4}))?/);
   if (!textual) return null;
   const months = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
   const month = months.indexOf(textual[2]) + 1;
-  if (!month || !textual[3]) return null;
-  return formatDate(Number(textual[3]), month, Number(textual[1]));
+  if (!month) return null;
+  return formatDate(Number(textual[3] || referenceYear || new Date().getFullYear()), month, Number(textual[1]));
+}
+
+function dateOccurrences(value, referenceYear) {
+  return [...(value || "").matchAll(/\b\d{1,4}\s*[./-]\s*\d{1,2}(?:\s*[./-]\s*\d{2,4})?\b/g)]
+    .map((match) => date(match[0], referenceYear))
+    .filter(Boolean);
+}
+
+function nextDay(value) {
+  if (!value) return null;
+  const result = new Date(`${value}T12:00:00`);
+  result.setDate(result.getDate() + 1);
+  return `${result.getFullYear()}-${String(result.getMonth() + 1).padStart(2, "0")}-${String(result.getDate()).padStart(2, "0")}`;
 }
 
 function formatDate(year, month, day) {
@@ -113,6 +134,7 @@ function catalogServiceName(value) {
     return "Kit Mesas & Cadeiras";
   }
   if (/^(?:mesa de )?sinuca$/.test(normalized)) return "Sinuca";
+  if (/^(?:mesa de )?pebolim$/.test(normalized)) return "Pebolim";
   return value;
 }
 
@@ -203,6 +225,7 @@ export function parseAppointmentMessage(originalText) {
     || originalText.match(/\b\d{1,4}\s*[./-]\s*\d{1,2}\s*[./-]\s*\d{2,4}\b/)?.[0];
   const dateValue = date(eventDateValue);
   const referenceYear = dateValue ? Number(dateValue.slice(0, 4)) : new Date().getFullYear();
+  const eventDateOccurrences = dateOccurrences(eventDateValue, referenceYear);
   const deliveryDateValue = label(fieldLines, ["data\\s+(?:da\\s+)?entrega", "dia\\s+(?:da\\s+)?entrega"]);
   const pickupDateValue = label(fieldLines, ["data\\s+(?:da\\s+)?retirada", "dia\\s+(?:da\\s+)?retirada"]);
   const deliveryDate = date(deliveryDateValue, referenceYear) || dateValue;
@@ -211,6 +234,8 @@ export function parseAppointmentMessage(originalText) {
   const pickupDate = date(pickupDateValue, referenceYear)
     || date(inlinePickupDate, referenceYear)
     || date(pickupSchedule, referenceYear)
+    || (/dia\s+seguinte/i.test(pickupSchedule || "") ? nextDay(dateValue) : null)
+    || eventDateOccurrences[1]
     || dateValue;
   const genericTime = times(label(fieldLines, ["hor[aá]rio(?:\\s*\\([^)]*\\))?", "hor[aá]rios?"]));
   const startTime = times(label(fieldLines, ["hor[aá]rio\\s*(?:de\\s*)?in[ií]cio", "in[ií]cio"])) .start || genericTime.start;
@@ -227,7 +252,7 @@ export function parseAppointmentMessage(originalText) {
     .map((line) => clean(line.replace(/^obs(?:erva[cç][aã]o)?\b\s*[:：=]?\s*/i, "")))
     .filter(Boolean);
   const venueValue = label(fieldLines, ["local(?:\\s*\\([^)]*\\))?", "tipo\\s+de\\s+local", "espa[cç]o", "casa\\s+ou\\s+espa[cç]o\\s+alugado\\s*\\??"]);
-  const venueType = normalizeText(venueValue || "") === "cada" ? "Casa" : venueValue;
+  const venueType = normalizeVenueType(venueValue) || (normalizeText(venueValue || "") === "cada" ? "Casa" : venueValue);
   const result = {
     client: { name: formatPersonName(label(fieldLines, ["nome(?:\\s+(?:do|da)\\s+)?(?:cliente|contratante)?", "cliente", "contratante", "respons[aá]vel"])), document_number: documentNumber, phone, phone_numbers: [...new Set(phoneValues)] },
     event: { date: dateValue, delivery_date: deliveryDate, pickup_date: pickupDate, address, venue_type: venueType, start_time: startTime, end_time: endTime, delivery_time: deliveryTime, pickup_time: pickupTime },

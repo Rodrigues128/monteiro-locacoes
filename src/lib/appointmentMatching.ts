@@ -17,6 +17,13 @@ export function normalizeVenueType(value) {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLocaleLowerCase("pt-BR");
+  const venueAliases = new Map([
+    ["residencia", "Casa"],
+    ["casa residencia", "Casa"],
+    ["casa residencial", "Casa"],
+    ["residencia casa", "Casa"],
+  ]);
+  if (venueAliases.has(normalized)) return venueAliases.get(normalized) || "";
   return EVENT_VENUE_TYPES.find((option) => option
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
