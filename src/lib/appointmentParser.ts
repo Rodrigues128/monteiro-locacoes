@@ -47,7 +47,7 @@ function multilineLabel(lines, names) {
   return [];
 }
 
-function date(value) {
+function date(value, referenceYear = null) {
   const numeric = value?.match(/(\d{1,4})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{2,4})/);
   if (numeric) {
     const yearFirst = numeric[1].length === 4;
@@ -56,6 +56,10 @@ function date(value) {
     const yearText = yearFirst ? numeric[1] : numeric[3];
     const year = Number(yearText.length === 2 ? `20${yearText}` : yearText);
     return formatDate(year, month, day);
+  }
+  const shortNumeric = value?.match(/\b(\d{1,2})\s*[./-]\s*(\d{1,2})\b/);
+  if (shortNumeric && referenceYear) {
+    return formatDate(Number(referenceYear), Number(shortNumeric[2]), Number(shortNumeric[1]));
   }
   const textual = normalizeText(value || "").match(/(\d{1,2})\s+(?:de\s+)?([a-z]+)(?:\s+(?:de\s+)?(\d{4}))?/);
   if (!textual) return null;
@@ -86,6 +90,11 @@ function timeBefore(time, minutes) {
   return `${String(Math.floor(totalMinutes / 60)).padStart(2, "0")}:${String(totalMinutes % 60).padStart(2, "0")}`;
 }
 
+function timeAfterAs(value) {
+  const afterAs = value?.match(/\b(?:às|as)\b\s*(.+)$/i)?.[1];
+  return times(afterAs).start;
+}
+
 function amount(value) {
   const match = value?.match(/(?:R\$\s*)?([\d.]+(?:,\d{1,2})?|\d+(?:\.\d{1,2})?)/i);
   if (!match) return null;
@@ -103,6 +112,7 @@ function catalogServiceName(value) {
   if (/^(?:jogos?|jogos? de mesas?(?: e cadeiras?)?|mesas? e cadeiras?)$/.test(normalized)) {
     return "Kit Mesas & Cadeiras";
   }
+  if (/^(?:mesa de )?sinuca$/.test(normalized)) return "Sinuca";
   return value;
 }
 
@@ -189,15 +199,26 @@ export function parseAppointmentMessage(originalText) {
     }
   }
   const phone = phoneValues[0] || null;
-  const dateValue = date(label(fieldLines, ["data(?:\\s+(?:do|da)\\s+)?(?:evento|festa|loca[cç][aã]o|reserva)?", "dia(?:\\s+do\\s+evento)?"]) || originalText.match(/\b\d{1,4}\s*[./-]\s*\d{1,2}\s*[./-]\s*\d{2,4}\b/)?.[0]);
-  const deliveryDate = date(label(fieldLines, ["data\\s+(?:da\\s+)?entrega", "dia\\s+(?:da\\s+)?entrega"])) || dateValue;
-  const pickupDate = date(label(fieldLines, ["data\\s+(?:da\\s+)?retirada", "dia\\s+(?:da\\s+)?retirada"])) || dateValue;
+  const eventDateValue = label(fieldLines, ["data(?:\\s+(?:do|da)\\s+)?(?:evento|festa|loca[cç][aã]o|reserva)?", "dia(?:\\s+do\\s+evento)?"])
+    || originalText.match(/\b\d{1,4}\s*[./-]\s*\d{1,2}\s*[./-]\s*\d{2,4}\b/)?.[0];
+  const dateValue = date(eventDateValue);
+  const referenceYear = dateValue ? Number(dateValue.slice(0, 4)) : new Date().getFullYear();
+  const deliveryDateValue = label(fieldLines, ["data\\s+(?:da\\s+)?entrega", "dia\\s+(?:da\\s+)?entrega"]);
+  const pickupDateValue = label(fieldLines, ["data\\s+(?:da\\s+)?retirada", "dia\\s+(?:da\\s+)?retirada"]);
+  const deliveryDate = date(deliveryDateValue, referenceYear) || dateValue;
+  const pickupSchedule = label(fieldLines, ["hor[aá]rio\\s*(?:de\\s*)?retirada", "retirada"]);
+  const inlinePickupDate = eventDateValue?.match(/\bretira(?:da)?\b(.+)$/i)?.[1];
+  const pickupDate = date(pickupDateValue, referenceYear)
+    || date(inlinePickupDate, referenceYear)
+    || date(pickupSchedule, referenceYear)
+    || dateValue;
   const genericTime = times(label(fieldLines, ["hor[aá]rio(?:\\s*\\([^)]*\\))?", "hor[aá]rios?"]));
   const startTime = times(label(fieldLines, ["hor[aá]rio\\s*(?:de\\s*)?in[ií]cio", "in[ií]cio"])) .start || genericTime.start;
   const endTime = times(label(fieldLines, ["hor[aá]rio\\s*(?:de\\s*)?(?:t[eé]rmino|final|fim)", "t[eé]rmino", "final", "fim"])) .start || genericTime.end;
-  const statedDeliveryTime = times(label(fieldLines, ["hor[aá]rio\\s*(?:de\\s*)?entrega", "entrega"])).start;
+  const deliverySchedule = label(fieldLines, ["hor[aá]rio\\s*(?:de\\s*)?entrega", "entrega"]);
+  const statedDeliveryTime = timeAfterAs(deliverySchedule) || times(deliverySchedule).start;
   const deliveryTime = statedDeliveryTime || timeBefore(startTime, 120);
-  const pickupTime = times(label(fieldLines, ["hor[aá]rio\\s*(?:de\\s*)?retirada", "retirada"])).start || endTime;
+  const pickupTime = timeAfterAs(pickupSchedule) || times(pickupSchedule).start || endTime;
   const address = multilineLabel(lines, ["endere[cç]o", "endere[cç]o\\s+(?:do|da)\\s+(?:evento|festa|entrega)", "localiza[cç][aã]o"]).join(" ")
     || label(fieldLines, ["endere[cç]o", "endere[cç]o\\s+(?:do|da)\\s+(?:evento|festa|entrega)", "localiza[cç][aã]o"])
     || null;
@@ -205,9 +226,11 @@ export function parseAppointmentMessage(originalText) {
   const observationLines = lines.map(clean).filter((line) => /^obs(?:erva[cç][aã]o)?\b/i.test(line))
     .map((line) => clean(line.replace(/^obs(?:erva[cç][aã]o)?\b\s*[:：=]?\s*/i, "")))
     .filter(Boolean);
+  const venueValue = label(fieldLines, ["local(?:\\s*\\([^)]*\\))?", "tipo\\s+de\\s+local", "espa[cç]o", "casa\\s+ou\\s+espa[cç]o\\s+alugado\\s*\\??"]);
+  const venueType = normalizeText(venueValue || "") === "cada" ? "Casa" : venueValue;
   const result = {
     client: { name: formatPersonName(label(fieldLines, ["nome(?:\\s+(?:do|da)\\s+)?(?:cliente|contratante)?", "cliente", "contratante", "respons[aá]vel"])), document_number: documentNumber, phone, phone_numbers: [...new Set(phoneValues)] },
-    event: { date: dateValue, delivery_date: deliveryDate, pickup_date: pickupDate, address, venue_type: label(fieldLines, ["local(?:\\s*\\([^)]*\\))?", "tipo\\s+de\\s+local", "espa[cç]o", "casa\\s+ou\\s+espa[cç]o\\s+alugado\\s*\\??"]), start_time: startTime, end_time: endTime, delivery_time: deliveryTime, pickup_time: pickupTime },
+    event: { date: dateValue, delivery_date: deliveryDate, pickup_date: pickupDate, address, venue_type: venueType, start_time: startTime, end_time: endTime, delivery_time: deliveryTime, pickup_time: pickupTime },
     services: services(lines, serviceNotes),
     notes: [...new Set([...observationLines, ...serviceNotes])].join("; ") || null,
     total_amount: amount(label(fieldLines, ["valor(?:\\s+(?:total|do\\s+evento|da\\s+loca[cç][aã]o))?", "total(?:\\s+(?:geral|da\\s+reserva))?", "or[cç]amento"])),

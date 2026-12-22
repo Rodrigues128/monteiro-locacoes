@@ -47,6 +47,10 @@ function findCatalogProduct(products, service) {
 
   const isTableAndChairSet = /^(?:kit\s+)?mesas?\s*(?:&|e)\s*cadeiras?$/.test(service.normalized_name)
     || /^(?:jogos?|jogos?\s+de\s+mesas?(?:\s+e\s+cadeiras?)?)$/.test(service.normalized_name);
+  const isSinuca = /^(?:mesa\s+de\s+)?sinuca$/.test(service.normalized_name);
+  if (isSinuca) {
+    return products.find((product) => normalizeText(product.name).includes("sinuca")) || null;
+  }
   if (!isTableAndChairSet) return null;
 
   const equivalentProducts = products.filter((product) => {
