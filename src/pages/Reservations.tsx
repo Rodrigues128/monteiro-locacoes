@@ -56,6 +56,13 @@ function formatDate(value) {
     : "A definir";
 }
 
+function getReservationSortTime(reservation) {
+  return reservation.start_time?.slice(0, 5)
+    || reservation.delivery_time?.slice(0, 5)
+    || reservation.pickup_time?.slice(0, 5)
+    || "99:99";
+}
+
 function getWhatsAppUrl(phone) {
   const digits = String(phone || "").replace(/\D/g, "");
   if (!digits) return "";
@@ -347,7 +354,8 @@ export default function Reservations() {
         (!normalizedQuery || haystack.includes(normalizedQuery))
       );
     }).sort((a, b) => a.event_date.localeCompare(b.event_date)
-      || (a.start_time || "").localeCompare(b.start_time || ""));
+      || getReservationSortTime(a).localeCompare(getReservationSortTime(b))
+      || (getCustomer(a)?.name || "").localeCompare(getCustomer(b)?.name || "", "pt-BR"));
   }, [query, reservations, selectedEventDate, selectedMonth, statusFilter]);
 
   const selectedDayClientCount = useMemo(() => {
