@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react";
 import {
-  ArrowUpRight,
   BarChart3,
   Building2,
   CalendarDays,
@@ -225,57 +224,400 @@ function getServiceNames(reservation) {
   );
 }
 
-function CrmOverview({ reservations, pendingReviewCount, setTab }) {
-  const [period, setPeriod] = useState("all");
-  const today = new Date();
-  const todayKey = today.toISOString().slice(0, 10);
-  const nextWeekKey = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+function localDateKey(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function shiftDateKey(key, amount) {
+  const date = new Date(`${key}T12:00:00`);
+  date.setDate(date.getDate() + amount);
+  return localDateKey(date);
+}
+
+function getPeriodRange(period, todayKey, customStart, customEnd) {
+  const today = new Date(`${todayKey}T12:00:00`);
+  if (period === "today") return { start: todayKey, end: todayKey };
+  if (period === "tomorrow") {
+    const tomorrow = shiftDateKey(todayKey, 1);
+    return { start: tomorrow, end: tomorrow };
+  }
+  if (period === "week") {
+    const weekday = (today.getDay() + 6) % 7;
+    const start = shiftDateKey(todayKey, -weekday);
+    return { start, end: shiftDateKey(start, 6) };
+  }
+  if (period === "next7") return { start: todayKey, end: shiftDateKey(todayKey, 6) };
+  if (period === "custom") {
+    const start = customStart || todayKey;
+    const end = customEnd || start;
+    return start <= end ? { start, end } : { start: end, end: start };
+  }
+  return {
+    start: `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-01`,
+    end: localDateKey(new Date(today.getFullYear(), today.getMonth() + 1, 0, 12)),
+  };
+}
+
+function getPreviousPeriodRange(range, period) {
+  if (period === "month") {
+    const startDate = new Date(`${range.start}T12:00:00`);
+    const year = startDate.getMonth() === 0 ? startDate.getFullYear() - 1 : startDate.getFullYear();
+    const month = (startDate.getMonth() + 11) % 12;
+    const start = localDateKey(new Date(year, month, 1, 12));
+    const end = localDateKey(new Date(year, month + 1, 0, 12));
+    return { start, end };
+  }
+  const duration = Math.max(1, Math.round((new Date(`${range.end}T12:00:00`).getTime() - new Date(`${range.start}T12:00:00`).getTime()) / 86400000) + 1);
+  const end = shiftDateKey(range.start, -1);
+  return { start: shiftDateKey(end, -(duration - 1)), end };
+}
+
+function reservationRevenue(reservations, start, end) {
+  return reservations
+    .filter((reservation) => reservation.event_date >= start && reservation.event_date <= end)
+    .reduce((sum, reservation) => sum + Number(reservation.total_amount || 0), 0);
+}
+
+function getPaymentLabel(reservation) {
+  const total = Number(reservation.total_amount || 0);
+  const paid = Number(reservation.amount_paid || 0);
+  if (total > 0 && paid >= total) return "Pago";
+  return paid > 0 ? "Parcial" : "Pendente";
+}
+
+function CrmOverview({
+  reservations,
+  pendingReviewCount,
+  dashboardData,
+  dashboardLoading,
+  dashboardError,
+}) {
+  const [period, setPeriod] = useState("month");
+  const [customStart, setCustomStart] = useState("");
+  const [customEnd, setCustomEnd] = useState("");
+  const now = new Date();
+  const todayKey = localDateKey(now);
+  const range = getPeriodRange(period, todayKey, customStart, customEnd);
+  const previousRange = getPreviousPeriodRange(range, period);
   const periodReservations = reservations.filter((reservation) => (
-    period === "all"
-      || (period === "today" && reservation.event_date === todayKey)
-      || (period === "week" && reservation.event_date >= todayKey && reservation.event_date <= nextWeekKey)
+    reservation.event_date >= range.start && reservation.event_date <= range.end
   ));
   const confirmed = periodReservations.filter((reservation) => reservation.status === "confirmed");
-  const totalRevenue = confirmed.reduce((total, reservation) => total + Number(reservation.total_amount || 0), 0);
-  const upcoming = confirmed.slice(0, 5);
-  const customers = new Set(periodReservations.map((reservation) => getCustomer(reservation)?.id || getCustomer(reservation)?.phone).filter(Boolean));
-  const periods = [["all", "Tudo"], ["today", "Hoje"], ["week", "Próximos 7 dias"]];
+  const revenueForecast = reservationRevenue(periodReservations, range.start, range.end);
+  const received = periodReservations.reduce((sum, reservation) => sum + Number(reservation.amount_paid || 0), 0);
+  const receivable = periodReservations.reduce((sum, reservation) => (
+    sum + Math.max(0, Number(reservation.total_amount || 0) - Number(reservation.amount_paid || 0))
+  ), 0);
+  const previousRevenue = reservationRevenue(reservations, previousRange.start, previousRange.end);
+  const currentMinute = now.getHours() * 60 + now.getMinutes();
+  const operations = reservations.flatMap((reservation) => {
+    const items = [];
+    const deliveryDate = reservation.delivery_date || reservation.event_date;
+    if (deliveryDate === todayKey) {
+      const time = reservation.delivery_time?.slice(0, 5) || "";
+      const [hours, minutes] = time.split(":").map(Number);
+      items.push({
+        id: `${reservation.id}-delivery`,
+        type: "delivery",
+        reservation,
+        time,
+        overdue: !reservation.delivered && Boolean(time) && hours * 60 + minutes < currentMinute,
+        done: Boolean(reservation.delivered),
+      });
+    }
+    const pickupDate = reservation.pickup_date || reservation.event_date;
+    if (pickupDate === todayKey) {
+      const time = reservation.pickup_time?.slice(0, 5) || "";
+      const [hours, minutes] = time.split(":").map(Number);
+      items.push({
+        id: `${reservation.id}-pickup`,
+        type: "pickup",
+        reservation,
+        time,
+        overdue: !reservation.picked_up && Boolean(time) && hours * 60 + minutes < currentMinute,
+        done: Boolean(reservation.picked_up),
+      });
+    }
+    return items;
+  }).sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99"));
+  const lateOperationsCount = reservations.reduce((count, reservation) => {
+    const deliveryDate = reservation.delivery_date || reservation.event_date;
+    const pickupDate = reservation.pickup_date || reservation.event_date;
+    const deliveryTime = reservation.delivery_time?.slice(0, 5) || "";
+    const pickupTime = reservation.pickup_time?.slice(0, 5) || "";
+    const isLate = (date, time, done) => {
+      if (done) return false;
+      if (date < todayKey) return true;
+      if (date > todayKey || !time) return false;
+      const [hours, minutes] = time.split(":").map(Number);
+      return hours * 60 + minutes < currentMinute;
+    };
+    return count
+      + Number(isLate(deliveryDate, deliveryTime, reservation.delivered))
+      + Number(isLate(pickupDate, pickupTime, reservation.picked_up));
+  }, 0);
+  const overdueFinancialEntries = dashboardData.financialEntries.filter((entry) => (
+    entry.status === "overdue" || (entry.due_date && entry.due_date < todayKey)
+  ));
+  const pendingFinancialEntries = dashboardData.financialEntries.filter((entry) => (
+    entry.status === "pending" && (!entry.due_date || entry.due_date >= todayKey)
+  ));
+  const openBalances = periodReservations.filter((reservation) => (
+    Number(reservation.total_amount || 0) > Number(reservation.amount_paid || 0)
+  ));
+  const lateReservations = periodReservations.filter((reservation) => (
+    reservation.event_date < todayKey
+      && Number(reservation.total_amount || 0) > Number(reservation.amount_paid || 0)
+  ));
+  const selectedBlocks = dashboardData.availabilityBlocks.filter((block) => {
+    const blockStart = localDateKey(new Date(block.start_at));
+    const blockEnd = localDateKey(new Date(block.end_at));
+    return blockStart <= range.end && blockEnd >= range.start;
+  });
+  const upcoming = reservations
+    .filter((reservation) => reservation.status === "confirmed" && reservation.event_date >= todayKey)
+    .sort((a, b) => a.event_date.localeCompare(b.event_date) || (a.start_time || "99:99").localeCompare(b.start_time || "99:99"))
+    .slice(0, 5);
+  const materialDemand = new Map();
+  periodReservations.forEach((reservation) => {
+    (reservation.appointment_items || []).forEach((item) => {
+      const name = item.original_name || "Material sem nome";
+      materialDemand.set(name, (materialDemand.get(name) || 0) + Number(item.quantity || 1));
+    });
+  });
+  const mostReserved = [...materialDemand.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+  const monthBars = Array.from({ length: 6 }, (_, index) => {
+    const monthDate = new Date(now.getFullYear(), now.getMonth() - 5 + index, 1, 12);
+    const start = localDateKey(monthDate);
+    const end = localDateKey(new Date(monthDate.getFullYear(), monthDate.getMonth() + 1, 0, 12));
+    return {
+      key: start,
+      label: new Intl.DateTimeFormat("pt-BR", { month: "short" }).format(monthDate).replace(".", ""),
+      amount: reservationRevenue(reservations, start, end),
+    };
+  });
+  const maxMonthRevenue = Math.max(1, ...monthBars.map((bar) => bar.amount));
+  const comparison = previousRevenue > 0
+    ? ((revenueForecast - previousRevenue) / previousRevenue) * 100
+    : null;
+  const pendingQuotes = dashboardData.quotes.filter((quote) => (
+    !quote.event_date || (quote.event_date >= range.start && quote.event_date <= range.end)
+  )).length;
+  const alerts = [
+    overdueFinancialEntries.length > 0 && {
+      label: "Lançamentos financeiros vencidos",
+      count: overdueFinancialEntries.length,
+      href: "/admin/financeiro",
+      tone: "rose",
+    },
+    pendingFinancialEntries.length > 0 && {
+      label: "Lançamentos financeiros pendentes",
+      count: pendingFinancialEntries.length,
+      href: "/admin/financeiro",
+      tone: "amber",
+    },
+    lateReservations.length > 0 && {
+      label: "Reservas com saldo após o evento",
+      count: lateReservations.length,
+      href: "/admin/financeiro",
+      tone: "rose",
+    },
+    lateOperationsCount > 0 && {
+      label: "Entregas ou retiradas atrasadas",
+      count: lateOperationsCount,
+      href: "/admin/agenda",
+      tone: "amber",
+    },
+    openBalances.length > 0 && {
+      label: "Reservas com saldo em aberto",
+      count: openBalances.length,
+      href: "/admin/financeiro",
+      tone: "amber",
+    },
+    dashboardData.contracts.length > 0 && {
+      label: "Contratos aguardando assinatura",
+      count: dashboardData.contracts.length,
+      href: "/admin/contratos",
+      tone: "amber",
+    },
+    pendingQuotes > 0 && {
+      label: "Orçamentos aguardando confirmação",
+      count: pendingQuotes,
+      href: "/admin/orcamentos",
+      tone: "amber",
+    },
+    pendingReviewCount > 0 && {
+      label: "Mensagens aguardando revisão",
+      count: pendingReviewCount,
+      href: "/admin/agendamentos/revisar",
+      tone: "amber",
+    },
+  ].filter(Boolean);
+  const periods = [
+    ["today", "Hoje"],
+    ["tomorrow", "Amanhã"],
+    ["week", "Esta semana"],
+    ["month", "Este mês"],
+    ["next7", "Próximos 7 dias"],
+    ["custom", "Personalizado"],
+  ];
+  const periodTitle = period === "custom"
+    ? `${formatDate(range.start)} – ${formatDate(range.end)}`
+    : periods.find(([key]) => key === period)?.[1] || "Este mês";
+
+  if (dashboardLoading) {
+    return (
+      <section className="mt-6 grid min-h-72 place-items-center rounded-3xl border border-slate-200 bg-white text-sm font-bold text-slate-500">
+        Carregando visão geral…
+      </section>
+    );
+  }
+  if (dashboardError) {
+    return (
+      <section role="alert" className="mt-6 rounded-3xl border border-rose-200 bg-rose-50 p-6">
+        <h2 className="font-black text-rose-900">Não foi possível carregar a visão geral</h2>
+        <p className="mt-2 text-sm text-rose-800">{dashboardError}</p>
+        <p className="mt-2 text-sm text-rose-800">Atualize a página para tentar novamente.</p>
+      </section>
+    );
+  }
+
+  const metricCards = [
+    { label: "Reservas confirmadas", value: String(confirmed.length), icon: CalendarClock, color: "text-emerald-700", href: "/admin/reservas" },
+    { label: "Entregas de hoje", value: String(reservations.filter((reservation) => (reservation.delivery_date || reservation.event_date) === todayKey).length), icon: PackageCheck, color: "text-sky-700", href: "/admin/agenda" },
+    { label: "Retiradas de hoje", value: String(reservations.filter((reservation) => (reservation.pickup_date || reservation.event_date) === todayKey).length), icon: CalendarDays, color: "text-orange-700", href: "/admin/agenda" },
+    { label: "Receita prevista", value: formatMoney(revenueForecast), icon: CircleDollarSign, color: "text-emerald-700", href: "/admin/financeiro" },
+    { label: "Valor recebido", value: formatMoney(received), icon: WalletCards, color: "text-teal-700", href: "/admin/financeiro" },
+    { label: "A receber", value: formatMoney(receivable), icon: ReceiptText, color: "text-amber-700", href: "/admin/financeiro" },
+  ];
 
   return (
-    <section className="mt-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <section className="mt-5 space-y-5">
+      <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-black uppercase tracking-[.2em] text-[#00BFFF]">Central operacional</p>
-          <h2 className="mt-2 text-3xl font-black tracking-[-.04em] sm:text-4xl">Controle sua operação com clareza.</h2>
-          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-500">Visualize atendimentos, agenda e receita em um painel feito para a rotina da Monteiro.</p>
+          <h2 className="text-3xl font-black tracking-[-.04em] text-[#253d33]">Visão geral</h2>
+          <p className="mt-1 text-sm font-medium capitalize text-slate-500">
+            {new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(now)}
+          </p>
         </div>
-        <Link to="/admin/agendamentos" className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-5 py-3 text-sm font-bold text-white transition hover:bg-slate-800"><MessageSquarePlus size={18} /> Importar mensagem</Link>
-      </div>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/admin/agendamentos" className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-3.5 py-2.5 text-sm font-bold text-white hover:bg-slate-800"><MessageSquarePlus size={16} /> Nova reserva · importar</Link>
+          <Link to="/admin/orcamentos" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"><FileText size={16} /> Orçamento</Link>
+          <Link to="/admin/financeiro" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"><WalletCards size={16} /> Pagamento</Link>
+          <Link to="/admin/disponibilidade" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"><CalendarRange size={16} /> Disponibilidade</Link>
+          <Link to="/admin/clientes" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"><Users size={16} /> Cliente</Link>
+        </div>
+      </header>
 
-      <section className="mt-6 flex flex-col gap-4 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-2xl bg-cyan-50 text-[#00BFFF]"><CalendarRange size={20} /></span><div><p className="text-sm font-black">Visão por período</p><p className="mt-0.5 text-xs font-medium text-slate-500">Filtre os indicadores e eventos exibidos abaixo.</p></div></div>
-        <div className="flex flex-wrap gap-2">{periods.map(([value, label]) => <button key={value} onClick={() => setPeriod(value)} className={`rounded-xl px-4 py-2.5 text-sm font-bold transition ${period === value ? "bg-slate-950 text-white" : "bg-slate-50 text-slate-500 hover:bg-slate-100 hover:text-slate-900"}`}>{label}</button>)}</div>
+      <section aria-label="Filtrar visão geral" className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          {periods.map(([value, label]) => (
+            <button key={value} onClick={() => setPeriod(value)} aria-pressed={period === value} className={`rounded-xl px-3 py-2 text-sm font-bold transition ${period === value ? "bg-[#315745] text-white" : "bg-slate-50 text-slate-600 hover:bg-slate-100"}`}>{label}</button>
+          ))}
+          {period === "custom" && (
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <label className="text-xs font-bold text-slate-500">De <input type="date" value={customStart} onChange={(event) => setCustomStart(event.target.value)} className="ml-1 rounded-lg border border-slate-200 px-2 py-1.5 text-sm text-slate-800" /></label>
+              <label className="text-xs font-bold text-slate-500">Até <input type="date" value={customEnd} onChange={(event) => setCustomEnd(event.target.value)} className="ml-1 rounded-lg border border-slate-200 px-2 py-1.5 text-sm text-slate-800" /></label>
+            </div>
+          )}
+        </div>
+        <p className="mt-2 px-1 text-xs text-slate-500">Período dos indicadores, reservas e valores: <strong className="text-slate-700">{periodTitle}</strong></p>
       </section>
 
-      <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <article className="rounded-3xl bg-gradient-to-br from-[#477664] to-[#315745] p-5 text-white shadow-[0_14px_30px_rgba(71,118,100,0.2)]"><CalendarClock size={21} className="text-white/80" /><p className="mt-5 text-sm font-bold text-white/80">Reservas confirmadas</p><p className="mt-1 text-4xl font-black">{confirmed.length}</p><Link to="/admin/agenda" className="mt-4 inline-flex text-xs font-bold text-white underline-offset-4 hover:underline">Ver agenda →</Link></article>
-        <article className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm"><ClipboardCheck size={21} className="text-amber-500" /><p className="mt-5 text-sm font-bold text-slate-500">Aguardando revisão</p><p className="mt-1 text-4xl font-black">{pendingReviewCount}</p><Link to="/admin/agendamentos/revisar" className="mt-4 inline-flex text-xs font-bold text-[#008fc0] hover:underline">Abrir fila →</Link></article>
-        <article className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm"><CircleDollarSign size={21} className="text-emerald-500" /><p className="mt-5 text-sm font-bold text-slate-500">Receita prevista</p><p className="mt-1 text-2xl font-black">{formatMoney(totalRevenue)}</p><p className="mt-4 text-xs font-semibold text-slate-400">Reservas confirmadas</p></article>
-        <article className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm"><Users size={21} className="text-violet-500" /><p className="mt-5 text-sm font-bold text-slate-500">Clientes atendidos</p><p className="mt-1 text-4xl font-black">{customers.size}</p><Link to="/admin/clientes" className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-[#008fc0] hover:underline">Ver clientes <ArrowUpRight size={13} /></Link></article>
+      <section aria-label="Indicadores principais" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
+        {metricCards.map(({ label, value, icon: Icon, color, href }) => (
+          <Link key={label} to={href} className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-emerald-200 hover:shadow-md">
+            <div className="flex items-center justify-between gap-2"><span className="text-xs font-bold text-slate-500">{label}</span><Icon size={18} className={color} /></div>
+            <p className="mt-3 truncate text-2xl font-black text-slate-900" title={value}>{value}</p>
+          </Link>
+        ))}
+      </section>
+
+      <div className="grid gap-5 xl:grid-cols-[.9fr_1.35fr]">
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between gap-3">
+            <div><h3 className="font-black">Pendências</h3><p className="mt-0.5 text-xs text-slate-500">Itens que precisam de atenção</p></div>
+            <span className={`rounded-full px-2.5 py-1 text-xs font-black ${alerts.length ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-900"}`}>{alerts.length ? `${alerts.length} alerta${alerts.length === 1 ? "" : "s"}` : "Em dia"}</span>
+          </div>
+          {alerts.length ? (
+            <ul className="mt-3 divide-y divide-slate-100">
+              {alerts.map((alert) => (
+                <li key={alert.label}>
+                  <Link to={alert.href} className="flex items-center justify-between gap-3 py-3 hover:text-[#008fc0]">
+                    <span className="flex min-w-0 items-center gap-2.5"><span className={`h-2.5 w-2.5 shrink-0 rounded-full ${alert.tone === "rose" ? "bg-rose-500" : "bg-amber-500"}`} /><span className="truncate text-sm font-semibold text-slate-700">{alert.label}</span></span>
+                    <span className="rounded-lg bg-slate-100 px-2 py-1 text-xs font-black text-slate-700">{alert.count}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="mt-4 rounded-xl bg-emerald-50 px-3 py-3 text-sm font-semibold text-emerald-900">Nenhuma pendência identificada.</p>}
+        </section>
+
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-4"><div><h3 className="font-black">Operação de hoje</h3><p className="mt-0.5 text-xs text-slate-500">Entregas e retiradas em ordem de horário</p></div><Link to="/admin/agenda" className="text-sm font-bold text-[#008fc0] hover:underline">Abrir agenda</Link></div>
+          {operations.length ? (
+            <div className="divide-y divide-slate-100">
+              {operations.slice(0, 8).map((operation) => {
+                const reservation = operation.reservation;
+                const customer = getCustomer(reservation);
+                const payment = getPaymentLabel(reservation);
+                const services = getServiceNames(reservation);
+                const mapsUrl = reservation.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(reservation.address)}` : "";
+                return (
+                  <article key={operation.id} className="grid gap-2 px-4 py-3 sm:grid-cols-[3.5rem_1fr_auto] sm:items-center">
+                    <p className={`text-sm font-black ${operation.overdue ? "text-rose-700" : "text-slate-800"}`}>{operation.time || "A definir"}</p>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-black text-slate-900">{customer?.name || "Cliente não identificado"}</p>
+                      <p className="truncate text-xs text-slate-500">{reservation.address || "Endereço a definir"}{reservation.venue_type ? ` · ${reservation.venue_type}` : ""}</p>
+                      <p className="mt-1 truncate text-xs font-medium text-slate-600">{services.join(" · ") || "Sem materiais informados"}</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+                      <span className={`rounded-full px-2 py-1 text-[11px] font-black ${operation.type === "delivery" ? "bg-sky-100 text-sky-900" : "bg-orange-100 text-orange-900"}`}>{operation.type === "delivery" ? "Entrega" : "Retirada"}</span>
+                      <span className={`rounded-full px-2 py-1 text-[11px] font-black ${operation.done ? "bg-emerald-100 text-emerald-900" : operation.overdue ? "bg-rose-100 text-rose-900" : "bg-slate-100 text-slate-700"}`}>{operation.done ? "Concluída" : operation.overdue ? "Atrasada" : "Pendente"}</span>
+                      <span className={`rounded-full px-2 py-1 text-[11px] font-black ${payment === "Pago" ? "bg-emerald-100 text-emerald-900" : payment === "Parcial" ? "bg-amber-100 text-amber-900" : "bg-rose-100 text-rose-900"}`}>{payment}</span>
+                      {mapsUrl && <a href={mapsUrl} target="_blank" rel="noreferrer" aria-label={`Ver endereço de ${customer?.name || "cliente"} no Maps`} className="rounded-lg p-1.5 text-[#008fc0] hover:bg-cyan-50"><ExternalLink size={15} /></a>}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : <p className="px-4 py-8 text-center text-sm text-slate-500">Nenhuma entrega ou retirada pendente para hoje.</p>}
+          {operations.length > 8 && <p className="border-t border-slate-100 px-4 py-2 text-xs font-semibold text-slate-500">Mais {operations.length - 8} operação(ões) na agenda.</p>}
+        </section>
       </div>
 
-      <div className="mt-8 grid gap-6 xl:grid-cols-[1.4fr_.8fr]">
-        <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5"><div><h3 className="font-black">Próximas reservas</h3><p className="mt-1 text-sm text-slate-500">Eventos confirmados para organizar a operação.</p></div><Link to="/admin/reservas" className="text-sm font-bold text-[#008fc0] hover:underline">Ver todas</Link></div>
-          {upcoming.length ? <div className="divide-y divide-slate-100">{upcoming.map((reservation) => { const customer = getCustomer(reservation); const services = getServiceNames(reservation); return <article key={reservation.id} className="flex flex-col gap-4 px-6 py-5 sm:flex-row sm:items-center"><div className="min-w-24"><p className="text-sm font-black text-[#008fc0]">{formatDate(reservation.event_date)}</p><p className="mt-1 text-xs font-bold text-slate-400">{reservation.start_time?.slice(0, 5) || "Horário a definir"}</p></div><div className="min-w-0 flex-1"><p className="font-black">{customer?.name || "Cliente não identificado"}</p><p className="mt-1 truncate text-sm text-slate-500">{reservation.address || "Endereço a definir"}{reservation.venue_type ? ` · ${reservation.venue_type}` : ""}</p><div className="mt-3 flex flex-wrap gap-2">{services.slice(0, 2).map((service) => <span key={service} className="rounded-full bg-cyan-50 px-2.5 py-1 text-xs font-bold text-cyan-800">{service}</span>)}</div></div><p className="shrink-0 font-black">{formatMoney(reservation.total_amount)}</p></article>; })}</div> : <div className="px-6 py-14 text-center"><CalendarDays className="mx-auto text-[#00BFFF]" size={30} /><p className="mt-4 font-black">Nenhuma reserva confirmada</p><p className="mt-2 text-sm text-slate-500">Importe uma mensagem para iniciar o atendimento.</p></div>}
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-4"><div><h3 className="font-black">Próximas reservas</h3><p className="mt-0.5 text-xs text-slate-500">Eventos futuros, sem reservas passadas</p></div><Link to="/admin/reservas" className="text-sm font-bold text-[#008fc0] hover:underline">Ver todas</Link></div>
+        {upcoming.length ? <div className="grid gap-0 divide-y divide-slate-100 lg:grid-cols-2 lg:divide-y-0">{upcoming.map((reservation) => { const customer = getCustomer(reservation); const services = getServiceNames(reservation); return <article key={reservation.id} className="flex min-w-0 items-center gap-3 border-b border-slate-100 px-4 py-3 lg:even:border-l"><div className="w-16 shrink-0"><p className="text-sm font-black text-[#008fc0]">{formatDate(reservation.event_date)}</p><p className="mt-1 text-xs font-bold text-slate-500">{reservation.start_time?.slice(0, 5) || "A definir"}</p></div><div className="min-w-0 flex-1"><p className="truncate text-sm font-black">{customer?.name || "Cliente não identificado"}</p><p className="mt-0.5 truncate text-xs text-slate-500">{services.join(" · ") || "Sem materiais"}</p></div><p className="shrink-0 text-sm font-black">{formatMoney(reservation.total_amount)}</p></article>; })}</div> : <p className="px-4 py-8 text-center text-sm text-slate-500">Nenhuma reserva futura confirmada.</p>}
+      </section>
+
+      <div className="grid gap-5 xl:grid-cols-2">
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-black">Resumo financeiro</h3><p className="mt-0.5 text-xs text-slate-500">Receita prevista por data do evento</p></div><Link to="/admin/financeiro" className="text-sm font-bold text-[#008fc0] hover:underline">Abrir financeiro</Link></div>
+          <div className="mt-4 grid grid-cols-2 gap-3"><div className="rounded-xl bg-emerald-50 p-3"><p className="text-xs font-bold text-emerald-800">Recebido</p><p className="mt-1 text-lg font-black text-emerald-950">{formatMoney(received)}</p></div><div className="rounded-xl bg-amber-50 p-3"><p className="text-xs font-bold text-amber-800">A receber</p><p className="mt-1 text-lg font-black text-amber-950">{formatMoney(receivable)}</p></div></div>
+          <p className="mt-3 text-xs font-semibold text-slate-600">Previsto: {formatMoney(revenueForecast)} · Vencidos no financeiro: {formatMoney(overdueFinancialEntries.reduce((sum, entry) => sum + Number(entry.amount || 0), 0))}</p>
+          <p className="mt-1 text-xs text-slate-500">Recebimento: {revenueForecast > 0 ? `${Math.min(100, Math.round((received / revenueForecast) * 100))}%` : "0%"} · Comparação com período anterior: {comparison === null ? "sem base anterior" : `${comparison >= 0 ? "+" : ""}${comparison.toFixed(1)}%`}</p>
+          <p className="mt-1 text-[11px] text-slate-400">Recebido e a receber consideram reservas pela data do evento.</p>
+          <div className="mt-5 border-t border-slate-100 pt-4"><div className="mb-3 flex items-center justify-between"><p className="text-xs font-black text-slate-700">Evolução mensal · receita prevista</p><span className="text-[11px] text-slate-400">6 meses</span></div><div className="flex h-28 items-end gap-2">{monthBars.map((bar) => <div key={bar.key} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1.5" title={`${bar.label}: ${formatMoney(bar.amount)}`}><div className="w-full max-w-10 rounded-t-md bg-[#477664] transition-all" style={{ height: `${bar.amount ? Math.max(5, (bar.amount / maxMonthRevenue) * 100) : 2}%` }} /><span className="text-[10px] font-bold capitalize text-slate-500">{bar.label}</span></div>)}</div></div>
         </section>
-        <aside className="rounded-3xl bg-slate-950 p-6 text-white"><p className="text-xs font-black uppercase tracking-[.18em] text-cyan-300">Próximas ações</p><h3 className="mt-3 text-2xl font-black leading-tight">O que demanda atenção hoje?</h3><p className="mt-3 text-sm leading-relaxed text-slate-300">Use estes atalhos para manter a operação organizada e o site atualizado.</p><div className="mt-6 space-y-3"><Link to="/admin/agendamentos" className="flex items-center gap-3 rounded-2xl bg-white/10 p-4 transition hover:bg-white/15"><MessageSquarePlus size={19} className="text-cyan-300" /><span className="text-sm font-bold">Registrar novo atendimento</span></Link><Link to="/admin/agendamentos/revisar" className="flex items-center gap-3 rounded-2xl bg-white/10 p-4 transition hover:bg-white/15"><ClipboardCheck size={19} className="text-cyan-300" /><span className="text-sm font-bold">Revisar {pendingReviewCount} mensagens</span></Link><button onClick={() => setTab("products")} className="flex w-full items-center gap-3 rounded-2xl bg-white/10 p-4 text-left transition hover:bg-white/15"><PackageCheck size={19} className="text-cyan-300" /><span className="text-sm font-bold">Atualizar catálogo</span></button></div></aside>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex items-start justify-between gap-3"><div><h3 className="font-black">Disponibilidade e demanda</h3><p className="mt-0.5 text-xs text-slate-500">Materiais mais reservados e bloqueios cadastrados</p></div><Link to="/admin/disponibilidade" className="text-sm font-bold text-[#008fc0] hover:underline">Abrir</Link></div>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <div><p className="text-xs font-black uppercase tracking-wide text-slate-500">Mais reservados</p>{mostReserved.length ? <ul className="mt-2 space-y-2">{mostReserved.map(([name, quantity]) => <li key={name} className="flex items-center justify-between gap-3 text-sm"><span className="truncate font-semibold text-slate-700">{name}</span><span className="shrink-0 rounded-lg bg-cyan-50 px-2 py-1 text-xs font-black text-cyan-900">{quantity}×</span></li>)}</ul> : <p className="mt-2 text-sm text-slate-500">Sem materiais reservados neste período.</p>}</div>
+            <div><p className="text-xs font-black uppercase tracking-wide text-slate-500">Bloqueios no período</p>{selectedBlocks.length ? <ul className="mt-2 space-y-2">{selectedBlocks.slice(0, 4).map((block) => <li key={block.id} className="flex items-center justify-between gap-2 text-sm"><span className="truncate font-semibold text-slate-700">{block.title}</span><span className={`shrink-0 rounded-lg px-2 py-1 text-[11px] font-black ${block.block_type === "maintenance" ? "bg-amber-100 text-amber-900" : "bg-slate-100 text-slate-700"}`}>{block.block_type === "maintenance" ? "Manutenção" : block.block_type === "unavailable" ? "Indisponível" : "Interno"}</span></li>)}</ul> : <p className="mt-2 text-sm text-slate-500">Nenhum bloqueio cadastrado.</p>}</div>
+          </div>
+          <p className="mt-4 rounded-xl bg-slate-50 px-3 py-2.5 text-xs leading-relaxed text-slate-600">O catálogo ainda não informa quantidade física por material; por isso, esta tela não calcula estoque livre nem conflito de brinquedos.</p>
+        </section>
       </div>
     </section>
   );
 }
 
-export default function AdminDashboard({ products, gallery, reservations, pendingReviewCount, tab, setTab, setEditing, productForm, onSignOut, onToggleProduct, onRemoveProduct, onUploadGallery, onUpdateGallery, onRemoveGallery }) {
+export default function AdminDashboard({ products, gallery, reservations, pendingReviewCount, dashboardData, dashboardLoading, dashboardError, tab, setTab, setEditing, productForm, onSignOut, onToggleProduct, onRemoveProduct, onUploadGallery, onUpdateGallery, onRemoveGallery }) {
   const overviewTab = tab === "overview";
   const productsTab = tab === "products";
   const galleryTab = tab === "gallery";
@@ -324,7 +666,7 @@ export default function AdminDashboard({ products, gallery, reservations, pendin
         <div className="min-w-0 flex-1 p-5 sm:p-8 lg:p-10">
           <header className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3 lg:hidden"><img src="/images/logo.jpg" alt="Monteiro Locações" className="h-11 w-11 rounded-2xl object-cover" /><p className="font-black">MONTEIRO<br /><span className="text-xs tracking-[.18em] text-[#00BFFF]">LOCAÇÕES</span></p></div>
-            <div className="hidden lg:block"><p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#477664]">Painel administrativo</p><h1 className="mt-2 text-3xl font-black tracking-[-.04em] text-[#253d33]">Organize o site e a agenda</h1></div>
+            <div className="hidden lg:block">{!overviewTab && <><p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#477664]">Painel administrativo</p><h1 className="mt-2 text-3xl font-black tracking-[-.04em] text-[#253d33]">{productsTab ? "Brinquedos e catálogo" : "Galeria"}</h1></>}</div>
             <div className="flex items-center gap-2"><a href="/" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold"><ExternalLink size={16} /> <span className="hidden sm:inline">Ver site</span></a><button onClick={onSignOut} className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-bold text-white"><LogOut size={16} /> <span className="hidden sm:inline">Sair</span></button></div>
           </header>
 
@@ -343,7 +685,7 @@ export default function AdminDashboard({ products, gallery, reservations, pendin
             <Link to="/admin/agendamentos" className="group rounded-3xl border border-slate-200 bg-white p-6 transition hover:-translate-y-0.5 hover:border-cyan-200 hover:shadow-lg"><span className="grid h-10 w-10 place-items-center rounded-xl bg-cyan-50 text-[#00BFFF]"><CalendarDays size={20} /></span><p className="mt-4 font-black">Nova reserva</p><p className="mt-2 text-sm leading-relaxed text-slate-500">Importe a mensagem recebida e confirme o agendamento em poucos passos.</p><span className="mt-4 inline-flex text-sm font-bold text-[#008fc0]">Abrir agenda →</span></Link>
           </section>)}
 
-          {overviewTab ? <CrmOverview reservations={reservations} pendingReviewCount={pendingReviewCount} setTab={setTab} /> : productsTab ? <ProductCatalog products={products} productForm={productForm} setEditing={setEditing} onToggleProduct={onToggleProduct} onRemoveProduct={onRemoveProduct} /> : <GallerySection gallery={gallery} onUpload={onUploadGallery} onUpdate={onUpdateGallery} onRemove={onRemoveGallery} />}
+          {overviewTab ? <CrmOverview reservations={reservations} pendingReviewCount={pendingReviewCount} dashboardData={dashboardData} dashboardLoading={dashboardLoading} dashboardError={dashboardError} /> : productsTab ? <ProductCatalog products={products} productForm={productForm} setEditing={setEditing} onToggleProduct={onToggleProduct} onRemoveProduct={onRemoveProduct} /> : <GallerySection gallery={gallery} onUpload={onUploadGallery} onUpdate={onUpdateGallery} onRemove={onRemoveGallery} />}
         </div>
       </div>
     </main>

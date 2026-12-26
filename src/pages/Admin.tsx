@@ -607,6 +607,14 @@ export default function Admin() {
   const [gallery, setGallery] = useState([]);
   const [reservations, setReservations] = useState([]);
   const [pendingReviewCount, setPendingReviewCount] = useState(0);
+  const [dashboardData, setDashboardData] = useState({
+    financialEntries: [],
+    contracts: [],
+    quotes: [],
+    availabilityBlocks: [],
+  });
+  const [dashboardLoading, setDashboardLoading] = useState(true);
+  const [dashboardError, setDashboardError] = useState("");
   const [editing, setEditing] = useState(null);
   const [notice, setNotice] = useState("");
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -618,14 +626,25 @@ export default function Admin() {
     navigate(nextTab === "overview" ? "/admin" : `/admin?tab=${nextTab}`);
   };
   const reload = async () => {
-    const [loadedProducts, loadedGallery, loadedReservations, pendingMessages] =
-      await Promise.all([
+    setDashboardLoading(true);
+    setDashboardError("");
+    try {
+      const [
+        loadedProducts,
+        loadedGallery,
+        loadedReservations,
+        pendingMessages,
+        financialEntries,
+        contracts,
+        quotes,
+        availabilityBlocks,
+      ] = await Promise.all([
         fetchAdminProducts(),
         fetchAdminGallery(),
         supabase
           .from("appointments")
           .select(
-            "id, event_date, start_time, end_time, address, venue_type, total_amount, status, customers(id, name, phone), appointment_items(quantity, original_name)",
+            "id, event_date, start_time, end_time, delivery_date, delivery_time, pickup_date, pickup_time, address, venue_type, total_amount, amount_paid, delivered, picked_up, status, customers(id, name, phone), appointment_items(id, product_id, quantity, original_name)",
           )
           .in("status", ["confirmed", "completed"])
           .order("event_date", { ascending: true }),
@@ -633,13 +652,43 @@ export default function Admin() {
           .from("appointment_messages")
           .select("id", { count: "exact", head: true })
           .in("status", ["pending_review", "ready_to_confirm"]),
+        supabase
+          .from("financial_entries")
+          .select("id, entry_type, amount, due_date, status")
+          .eq("entry_type", "income")
+          .in("status", ["pending", "overdue"]),
+        supabase.from("contracts").select("id, status").eq("status", "sent"),
+        supabase.from("quotes").select("id, event_date, total_amount, status").eq("status", "sent"),
+        supabase
+          .from("availability_blocks")
+          .select("id, title, start_at, end_at, block_type")
+          .order("start_at", { ascending: true }),
       ]);
-    if (loadedReservations.error) throw loadedReservations.error;
-    if (pendingMessages.error) throw pendingMessages.error;
-    setProducts(loadedProducts);
-    setGallery(loadedGallery);
-    setReservations(loadedReservations.data || []);
-    setPendingReviewCount(pendingMessages.count || 0);
+      const queryError = [
+        loadedReservations.error,
+        pendingMessages.error,
+        financialEntries.error,
+        contracts.error,
+        quotes.error,
+        availabilityBlocks.error,
+      ].find(Boolean);
+      if (queryError) throw queryError;
+      setProducts(loadedProducts);
+      setGallery(loadedGallery);
+      setReservations(loadedReservations.data || []);
+      setPendingReviewCount(pendingMessages.count || 0);
+      setDashboardData({
+        financialEntries: financialEntries.data || [],
+        contracts: contracts.data || [],
+        quotes: quotes.data || [],
+        availabilityBlocks: availabilityBlocks.data || [],
+      });
+    } catch (error) {
+      setDashboardError(error.message || "Não foi possível carregar os dados da visão geral.");
+      throw error;
+    } finally {
+      setDashboardLoading(false);
+    }
   };
   useEffect(() => {
     if (!notice) return undefined;
@@ -863,6 +912,9 @@ export default function Admin() {
         gallery={gallery}
         reservations={reservations}
         pendingReviewCount={pendingReviewCount}
+        dashboardData={dashboardData}
+        dashboardLoading={dashboardLoading}
+        dashboardError={dashboardError}
         tab={tab}
         setTab={selectTab}
         setEditing={setEditing}
