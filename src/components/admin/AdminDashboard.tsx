@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   BarChart3,
   Building2,
@@ -14,8 +14,11 @@ import {
   ImagePlus,
   Images,
   LayoutDashboard,
+  List,
   LogOut,
   MessageSquarePlus,
+  Search,
+  SlidersHorizontal,
   PackageCheck,
   PackagePlus,
   Pencil,
@@ -25,9 +28,12 @@ import {
   Trash2,
   WalletCards,
   X,
+  LayoutGrid,
+  Tags,
   type LucideIcon,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { adminSupabase } from "@/lib/adminApi";
 
 type EmptyStateProps = {
   icon: LucideIcon;
@@ -137,50 +143,87 @@ function EmptyState({ icon: Icon, title, description, action, children }: EmptyS
   );
 }
 
-function ProductCard({ product, onEdit, onToggle, onRemove }) {
-  return (
-    <article className="flex gap-4 rounded-3xl border border-slate-200 bg-white p-4 transition hover:-translate-y-0.5 hover:shadow-lg">
-      <img src={product.image} onError={(event) => { event.currentTarget.src = product.fallbackImage; }} alt="" className="h-24 w-24 rounded-2xl bg-slate-100 object-cover" />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-xs font-bold text-[#00BFFF]">{product.category}</p>
-            <h3 className="mt-1 truncate font-black">{product.name}</h3>
-          </div>
-          <span className={`rounded-full px-2 py-1 text-[10px] font-black ${product.active ? "bg-emerald-50 text-emerald-600" : "bg-slate-100 text-slate-500"}`}>{product.active ? "ATIVO" : "INATIVO"}</span>
-        </div>
-        <div className="mt-4 flex gap-2">
-          <button onClick={() => onEdit(product)} className="rounded-lg bg-slate-100 p-2 text-slate-600 hover:text-slate-950" aria-label={`Editar ${product.name}`}><Pencil size={16} /></button>
-          <button onClick={() => onToggle(product)} className="rounded-lg bg-slate-100 p-2 text-slate-600 hover:text-slate-950" aria-label={`${product.active ? "Desativar" : "Ativar"} ${product.name}`}><Power size={16} /></button>
-          <button onClick={() => onRemove(product)} className="rounded-lg bg-red-50 p-2 text-red-600 hover:bg-red-100" aria-label={`Excluir ${product.name}`}><Trash2 size={16} /></button>
-        </div>
-      </div>
-    </article>
-  );
-}
-
-function ProductCatalog({ products, productForm, setEditing, onToggleProduct, onRemoveProduct }) {
-  const [filter, setFilter] = useState("all");
+function ProductCatalog({ products, productForm, setEditing, onToggleProduct, onBulkToggleProducts, onRemoveProduct }) {
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("all");
+  const [category, setCategory] = useState("all");
+  const [photo, setPhoto] = useState("all");
+  const [price, setPrice] = useState("all");
+  const [sort, setSort] = useState("name");
+  const [view, setView] = useState(() => window.localStorage.getItem("catalog-view") || "grid");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [categories, setCategories] = useState<string[]>([]);
+  const [categoryDraft, setCategoryDraft] = useState("");
+  const [categoryNotice, setCategoryNotice] = useState("");
+  const [managingCategories, setManagingCategories] = useState(false);
   const activeCount = products.filter((product) => product.active).length;
   const inactiveCount = products.length - activeCount;
-  const filteredProducts = products.filter((product) => filter === "all" || product.active === (filter === "active"));
-  const filters = [["all", `Todos (${products.length})`], ["active", `Ativos (${activeCount})`], ["inactive", `Inativos (${inactiveCount})`]];
+  const missingPhotoCount = products.filter((product) => !product.imagePath).length;
+  useEffect(() => {
+    adminSupabase?.from("product_categories").select("name").order("name").then(({ data }) => {
+      if (data) setCategories(data.map((item) => item.name));
+    });
+  }, []);
+  const filteredProducts = useMemo(() => {
+    const needle = query.trim().toLocaleLowerCase("pt-BR");
+    return products.filter((product) => {
+      const textMatch = !needle || [product.name, product.category, product.description, ...(product.features || [])].some((value) => String(value || "").toLocaleLowerCase("pt-BR").includes(needle));
+      const statusMatch = status === "all" || product.active === (status === "published");
+      const categoryMatch = category === "all" || product.category === category;
+      const photoMatch = photo === "all" || Boolean(product.imagePath) === (photo === "with");
+      const value = product.price;
+      const priceMatch = price === "all" || (price === "consult" ? value === null : price === "priced" ? value !== null : price === "low" ? value !== null && value < 100 : value !== null && value >= 100);
+      return textMatch && statusMatch && categoryMatch && photoMatch && priceMatch;
+    }).sort((a, b) => sort === "price-low" ? (a.price ?? Infinity) - (b.price ?? Infinity) : sort === "price-high" ? (b.price ?? -Infinity) - (a.price ?? -Infinity) : sort === "newest" ? String(b.createdAt || "").localeCompare(String(a.createdAt || "")) : a.name.localeCompare(b.name, "pt-BR"));
+  }, [products, query, status, category, photo, price, sort]);
+  const setCatalogView = (next: string) => { setView(next); window.localStorage.setItem("catalog-view", next); };
+  const toggleSelected = (id: string) => setSelected((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+  const toggleAll = () => setSelected(selected.length === filteredProducts.length ? [] : filteredProducts.map((item) => item.id));
+  const applyBulk = async (active: boolean) => {
+    await onBulkToggleProducts(selected, active);
+    setSelected([]);
+  };
+  const addCategory = async () => {
+    const name = categoryDraft.trim();
+    if (!name || !adminSupabase) return;
+    const { data, error } = await adminSupabase.from("product_categories").insert({ name }).select("name").single();
+    if (error) { setCategoryNotice(error.message); return; }
+    setCategories((items) => [...items, data.name].sort((a, b) => a.localeCompare(b, "pt-BR")));
+    setCategoryDraft(""); setCategoryNotice("Categoria adicionada.");
+  };
+  const removeCategory = async (name: string) => {
+    if (products.some((product) => product.category === name)) { setCategoryNotice("Esta categoria está em uso. Altere os produtos antes de removê-la."); return; }
+    const { error } = await adminSupabase.from("product_categories").delete().eq("name", name);
+    if (error) { setCategoryNotice(error.message); return; }
+    setCategories((items) => items.filter((item) => item !== name)); setCategoryNotice("Categoria removida.");
+  };
+  const statButton = (label: string, count: number, active: boolean, onClick: () => void) => <button onClick={onClick} className={`rounded-xl border px-3 py-2 text-left transition ${active ? "border-[#00BFFF] bg-cyan-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}><span className="block text-lg font-black text-slate-900">{count}</span><span className="text-xs font-semibold text-slate-500">{label}</span></button>;
 
   return (
-    <section className="mt-10">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-black uppercase tracking-[.18em] text-[#00BFFF]">Conteúdo do site</p>
-          <h2 className="mt-2 text-2xl font-black tracking-[-.03em]">Catálogo de atrações</h2>
-          <p className="mt-2 text-sm text-slate-500">Cadastre, edite e controle o que aparece para seus clientes.</p>
+    <section className="mt-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3">
+        <div className="flex flex-wrap gap-2">
+          {statButton("Produtos", products.length, status === "all", () => setStatus("all"))}
+          {statButton("Publicados", activeCount, status === "published", () => setStatus("published"))}
+          {statButton("Ocultos", inactiveCount, status === "hidden", () => setStatus("hidden"))}
+          {statButton("Sem foto", missingPhotoCount, photo === "without", () => setPhoto(photo === "without" ? "all" : "without"))}
         </div>
-        <button onClick={() => setEditing({})} className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-5 py-3 font-bold text-white transition hover:bg-slate-800"><PackagePlus size={18} /> Novo produto</button>
+        <div className="flex gap-2">
+          <button onClick={() => setManagingCategories((value) => !value)} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"><Tags size={17} /> Categorias</button>
+          <button onClick={() => setEditing({})} className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-800"><PackagePlus size={17} /> Novo produto</button>
+        </div>
       </div>
+      {managingCategories && <section className="rounded-2xl border border-slate-200 bg-white p-4" aria-label="Gerenciar categorias"><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-black">Categorias do catálogo</h3><p className="mt-1 text-sm text-slate-500">Categorias em uso ficam protegidas contra remoção.</p></div><button onClick={() => setManagingCategories(false)} aria-label="Fechar categorias" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={18} /></button></div><div className="mt-3 flex flex-wrap gap-2">{categories.map((name) => <span key={name} className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5 text-sm font-semibold">{name}<button onClick={() => removeCategory(name)} aria-label={`Remover categoria ${name}`} className="text-slate-400 hover:text-rose-600"><X size={14} /></button></span>)}</div><div className="mt-4 flex max-w-lg gap-2"><input value={categoryDraft} onChange={(event) => setCategoryDraft(event.target.value)} onKeyDown={(event) => event.key === "Enter" && (event.preventDefault(), addCategory())} placeholder="Nome da categoria" className="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm"/><button onClick={addCategory} disabled={!categoryDraft.trim()} className="rounded-xl bg-[#00BFFF] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Adicionar</button></div>{categoryNotice && <p role="status" className="mt-2 text-sm text-slate-600">{categoryNotice}</p>}</section>}
       {productForm}
-      <div className="mt-6 flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2">
-        {filters.map(([value, label]) => <button key={value} onClick={() => setFilter(value)} className={`rounded-xl px-4 py-2 text-sm font-bold transition ${filter === value ? "bg-[#00BFFF] text-white shadow-sm" : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"}`}>{label}</button>)}
-      </div>
-      {!products.length ? <EmptyState icon={PackagePlus} title="Seu catálogo começa aqui" description="Adicione a primeira atração com foto, preço e informações para seus clientes." action={() => setEditing({})} /> : !filteredProducts.length ? <EmptyState icon={PackagePlus} title="Nenhum produto neste filtro" description="Altere o filtro acima para ver os outros produtos." /> : <div className="mt-6 grid gap-4 xl:grid-cols-2">{filteredProducts.map((product) => <ProductCard key={product.id} product={product} onEdit={setEditing} onToggle={onToggleProduct} onRemove={onRemoveProduct} />)}</div>}
+      <div className="rounded-2xl border border-slate-200 bg-white p-3"><div className="grid gap-2 md:grid-cols-[minmax(220px,1fr)_repeat(4,minmax(125px,auto))_auto]">
+        <label className="relative"><Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar produto, categoria ou descrição" className="w-full rounded-xl border border-slate-200 py-2.5 pl-9 pr-3 text-sm outline-none focus:border-cyan-400"/></label>
+        <select aria-label="Filtrar categoria" value={category} onChange={(event) => setCategory(event.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm"><option value="all">Todas categorias</option>{categories.map((item) => <option key={item}>{item}</option>)}</select>
+        <select aria-label="Filtrar preço" value={price} onChange={(event) => setPrice(event.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm"><option value="all">Qualquer preço</option><option value="priced">Com preço</option><option value="consult">Sob consulta</option><option value="low">Até R$ 99,99</option><option value="high">A partir de R$ 100</option></select>
+        <select aria-label="Filtrar foto" value={photo} onChange={(event) => setPhoto(event.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm"><option value="all">Todas as fotos</option><option value="with">Com foto</option><option value="without">Sem foto</option></select>
+        <select aria-label="Ordenar produtos" value={sort} onChange={(event) => setSort(event.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm"><option value="name">Nome A–Z</option><option value="price-low">Menor preço</option><option value="price-high">Maior preço</option><option value="newest">Mais recentes</option></select>
+        <div className="flex rounded-xl border border-slate-200 p-1"><button aria-label="Visualização em cartões" aria-pressed={view === "grid"} onClick={() => setCatalogView("grid")} className={`rounded-lg px-2.5 ${view === "grid" ? "bg-slate-100 text-slate-900" : "text-slate-400"}`}><LayoutGrid size={18}/></button><button aria-label="Visualização em lista" aria-pressed={view === "list"} onClick={() => setCatalogView("list")} className={`rounded-lg px-2.5 ${view === "list" ? "bg-slate-100 text-slate-900" : "text-slate-400"}`}><List size={18}/></button></div>
+      </div><div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3"><div className="flex items-center gap-2 text-xs font-semibold text-slate-500"><SlidersHorizontal size={15}/>{filteredProducts.length} de {products.length} produtos</div>{selected.length > 0 && <div className="flex items-center gap-2"><span className="mr-1 text-xs font-bold text-slate-500">{selected.length} selecionado(s)</span><button onClick={() => applyBulk(true)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold">Publicar</button><button onClick={() => applyBulk(false)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold">Ocultar</button><button onClick={() => setSelected([])} className="rounded-lg px-2 py-1.5 text-xs font-bold text-slate-500">Limpar</button></div>}</div></div>
+      {!filteredProducts.length ? <EmptyState icon={PackagePlus} title={products.length ? "Nenhum produto encontrado" : "Seu catálogo começa aqui"} description={products.length ? "Ajuste a busca ou os filtros para encontrar produtos." : "Adicione a primeira atração com foto, preço e informações para seus clientes."} action={() => setEditing({})} /> : view === "list" ? <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white"><table className="w-full min-w-[780px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-3"><input type="checkbox" aria-label="Selecionar todos" checked={filteredProducts.length > 0 && selected.length === filteredProducts.length} onChange={toggleAll}/></th><th className="p-3">Produto</th><th className="p-3">Categoria</th><th className="p-3">Preço</th><th className="p-3">Publicação</th><th className="p-3">Ações</th></tr></thead><tbody>{filteredProducts.map((product) => <tr key={product.id} className="border-t border-slate-100 hover:bg-slate-50"><td className="p-3"><input type="checkbox" aria-label={`Selecionar ${product.name}`} checked={selected.includes(product.id)} onChange={() => toggleSelected(product.id)}/></td><td className="p-3"><div className="flex items-center gap-3"><img src={product.image} onError={(event) => { event.currentTarget.src = product.fallbackImage; }} alt="" className="h-12 w-12 rounded-lg bg-slate-100 object-cover"/><div><p className="font-bold text-slate-900">{product.name}</p>{!product.imagePath && <p className="text-xs text-amber-700">Sem foto principal</p>}</div></div></td><td className="p-3 text-slate-600">{product.category}</td><td className="p-3 font-semibold">{product.price === null ? "Sob consulta" : formatMoney(product.price)}</td><td className="p-3"><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${product.active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{product.active ? "Publicado" : "Oculto"}</span></td><td className="p-3"><div className="flex gap-1"><button onClick={() => setEditing(product)} aria-label={`Editar ${product.name}`} className="rounded-lg p-2 hover:bg-slate-100"><Pencil size={16}/></button><button onClick={() => onToggleProduct(product)} aria-label={`${product.active ? "Ocultar" : "Publicar"} ${product.name}`} className="rounded-lg p-2 hover:bg-slate-100"><Power size={16}/></button><button onClick={() => onRemoveProduct(product)} aria-label={`Excluir ${product.name}`} className="rounded-lg p-2 text-rose-600 hover:bg-rose-50"><Trash2 size={16}/></button></div></td></tr>)}</tbody></table></div> : <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{filteredProducts.map((product) => <article key={product.id} className="flex min-w-0 gap-3 rounded-2xl border border-slate-200 bg-white p-3 hover:border-slate-300"><input type="checkbox" aria-label={`Selecionar ${product.name}`} checked={selected.includes(product.id)} onChange={() => toggleSelected(product.id)} className="mt-1"/><img src={product.image} onError={(event) => { event.currentTarget.src = product.fallbackImage; }} alt="" className="h-16 w-16 shrink-0 rounded-xl bg-slate-100 object-cover"/><div className="min-w-0 flex-1"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate text-[11px] font-bold uppercase tracking-wide text-slate-500">{product.category}</p><h3 className="truncate font-black text-slate-900">{product.name}</h3></div><span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-bold ${product.active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{product.active ? "Publicado" : "Oculto"}</span></div><p className="mt-1 text-sm font-semibold text-slate-600">{product.price === null ? "Sob consulta" : formatMoney(product.price)}</p><div className="mt-2 flex gap-1"><button onClick={() => setEditing(product)} aria-label={`Editar ${product.name}`} className="rounded-lg bg-slate-50 p-2 text-slate-600 hover:text-slate-950"><Pencil size={15}/></button><button onClick={() => onToggleProduct(product)} aria-label={`${product.active ? "Ocultar" : "Publicar"} ${product.name}`} className="rounded-lg bg-slate-50 p-2 text-slate-600"><Power size={15}/></button><button onClick={() => onRemoveProduct(product)} aria-label={`Excluir ${product.name}`} className="rounded-lg bg-rose-50 p-2 text-rose-600"><Trash2 size={15}/></button></div></div></article>)}</div>}
     </section>
   );
 }
@@ -617,7 +660,7 @@ function CrmOverview({
   );
 }
 
-export default function AdminDashboard({ products, gallery, reservations, pendingReviewCount, dashboardData, dashboardLoading, dashboardError, tab, setTab, setEditing, productForm, onSignOut, onToggleProduct, onRemoveProduct, onUploadGallery, onUpdateGallery, onRemoveGallery }) {
+export default function AdminDashboard({ products, gallery, reservations, pendingReviewCount, dashboardData, dashboardLoading, dashboardError, tab, setTab, setEditing, productForm, onSignOut, onToggleProduct, onBulkToggleProducts, onRemoveProduct, onUploadGallery, onUpdateGallery, onRemoveGallery }) {
   const overviewTab = tab === "overview";
   const productsTab = tab === "products";
   const galleryTab = tab === "gallery";
@@ -679,13 +722,16 @@ export default function AdminDashboard({ products, gallery, reservations, pendin
             <Link to="/admin/agendamentos" className="rounded-2xl bg-slate-950 px-4 py-3 text-center text-sm font-bold text-white">Importar mensagem</Link>
           </div>
 
-          {!overviewTab && (<section className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {!overviewTab && productsTab && (<section aria-label="Resumo do catálogo" className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3">
+            <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-cyan-50 text-[#00BFFF]"><PackageCheck size={20}/></span><div><p className="text-sm font-black">Catálogo de produtos</p><p className="text-xs text-slate-500">{products.length} produtos · {activeProducts} publicados</p></div></div><Link to="/" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"><ExternalLink size={15}/> Ver catálogo público</Link>
+          </section>)}
+          {!overviewTab && galleryTab && (<section className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             <article className="rounded-3xl bg-gradient-to-br from-[#00BFFF] to-[#008fc0] p-6 text-white shadow-[0_14px_30px_rgba(0,191,255,0.2)]"><p className="text-sm font-bold text-white/80">Produtos publicados</p><p className="mt-3 text-4xl font-black">{activeProducts}<span className="ml-1 text-lg text-white/70">de {products.length}</span></p><p className="mt-5 text-xs font-semibold text-white/80">Itens ativos aparecem no catálogo público.</p></article>
             <article className="rounded-3xl border border-slate-200 bg-white p-6"><p className="text-sm font-bold text-slate-500">Fotos publicadas</p><p className="mt-3 text-4xl font-black text-slate-900">{activeGallery}<span className="ml-1 text-lg text-slate-400">de {gallery.length}</span></p><p className="mt-5 text-xs font-semibold text-slate-400">A galeria ajuda o cliente a confiar na montagem.</p></article>
             <Link to="/admin/agendamentos" className="group rounded-3xl border border-slate-200 bg-white p-6 transition hover:-translate-y-0.5 hover:border-cyan-200 hover:shadow-lg"><span className="grid h-10 w-10 place-items-center rounded-xl bg-cyan-50 text-[#00BFFF]"><CalendarDays size={20} /></span><p className="mt-4 font-black">Nova reserva</p><p className="mt-2 text-sm leading-relaxed text-slate-500">Importe a mensagem recebida e confirme o agendamento em poucos passos.</p><span className="mt-4 inline-flex text-sm font-bold text-[#008fc0]">Abrir agenda →</span></Link>
           </section>)}
 
-          {overviewTab ? <CrmOverview reservations={reservations} pendingReviewCount={pendingReviewCount} dashboardData={dashboardData} dashboardLoading={dashboardLoading} dashboardError={dashboardError} /> : productsTab ? <ProductCatalog products={products} productForm={productForm} setEditing={setEditing} onToggleProduct={onToggleProduct} onRemoveProduct={onRemoveProduct} /> : <GallerySection gallery={gallery} onUpload={onUploadGallery} onUpdate={onUpdateGallery} onRemove={onRemoveGallery} />}
+          {overviewTab ? <CrmOverview reservations={reservations} pendingReviewCount={pendingReviewCount} dashboardData={dashboardData} dashboardLoading={dashboardLoading} dashboardError={dashboardError} /> : productsTab ? <ProductCatalog products={products} productForm={productForm} setEditing={setEditing} onToggleProduct={onToggleProduct} onBulkToggleProducts={onBulkToggleProducts} onRemoveProduct={onRemoveProduct} /> : <GallerySection gallery={gallery} onUpload={onUploadGallery} onUpdate={onUpdateGallery} onRemove={onRemoveGallery} />}
         </div>
       </div>
     </main>

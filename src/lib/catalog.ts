@@ -99,6 +99,7 @@ function getLegacyImageUrl(path) {
 export function mapProduct(product) {
   return {
     id: String(product.id),
+    createdAt: String(product.created_at || ""),
     name: String(product.name),
     category: String(product.category),
     age: String(product.recommended_age || ""),

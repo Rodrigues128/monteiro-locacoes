@@ -367,6 +367,7 @@ function ProductForm(
   const [newCategory, setNewCategory] = useState("");
   const [categoryBusy, setCategoryBusy] = useState(false);
   const [categoryError, setCategoryError] = useState("");
+  const [formTab, setFormTab] = useState("general");
   const formRef = useRef(null);
   const field = (key, value) =>
     setForm((current) => ({ ...current, [key]: value }));
@@ -412,6 +413,16 @@ function ProductForm(
   };
   const save = async (event) => {
     event.preventDefault();
+    if (!form.name.trim() || !form.category.trim()) {
+      setFormTab("general");
+      onSaved("Informe o nome e a categoria do produto.", true);
+      return;
+    }
+    if (!form.description.trim()) {
+      setFormTab("details");
+      onSaved("Informe a descrição do produto.", true);
+      return;
+    }
     setBusy(true);
     try {
       let imagePath = form.image_path;
@@ -480,14 +491,11 @@ function ProductForm(
             ×
           </button>
         </header>
+        <nav aria-label="Seções do produto" className="flex gap-1 overflow-x-auto border-b border-slate-100 px-6 pt-3 sm:px-8">
+          {[["general", "Geral"], ["price", "Preço"], ["details", "Ficha técnica"], ["photos", "Fotos"], ["publication", "Publicação"]].map(([value, label]) => <button key={value} type="button" onClick={() => setFormTab(value)} className={`shrink-0 border-b-2 px-3 py-3 text-sm font-bold ${formTab === value ? "border-[#00BFFF] text-[#008fc0]" : "border-transparent text-slate-500 hover:text-slate-800"}`}>{label}</button>)}
+        </nav>
         <div className="grid gap-5 overflow-y-auto p-6 sm:p-8 md:grid-cols-2">
-          {[
-            ["name", "Nome da atração"],
-            ["category", "Categoria"],
-            ["recommended_age", "Idade recomendada (opcional)"],
-            ["size", "Tamanho / medidas"],
-            ["capacity", "Capacidade"],
-          ].map(([key, label]) => key === "category" ? (
+          {(formTab === "general" ? [["name", "Nome da atração"], ["category", "Categoria"]] : formTab === "details" ? [["recommended_age", "Idade recomendada (opcional)"], ["size", "Tamanho / medidas"], ["capacity", "Capacidade"]] : []).map(([key, label]) => key === "category" ? (
             <label key={key} className="text-sm font-bold text-slate-700">
               {label}
               <select required value={form.category} onChange={(event) => field("category", event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none focus:border-[#00BFFF] focus:bg-white">
@@ -511,6 +519,7 @@ function ProductForm(
               />
             </label>
           ))}
+          {formTab === "price" && <>
           <label className="text-sm font-bold text-slate-700">
             Preço (deixe vazio para consulta)
             <input
@@ -522,6 +531,9 @@ function ProductForm(
               className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none transition focus:border-[#00BFFF] focus:bg-white"
             />
           </label>
+          <p className="rounded-xl bg-cyan-50 p-4 text-sm text-cyan-900">O preço público não altera valores já registrados em reservas existentes.</p>
+          </>}
+          {formTab === "details" && <>
           <label className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-700">
             <input
               type="checkbox"
@@ -551,6 +563,8 @@ function ProductForm(
               className="mt-2 min-h-28 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none transition focus:border-[#00BFFF] focus:bg-white"
             />
           </label>
+          </>}
+          {formTab === "photos" && <>
           <label className="text-sm font-bold text-slate-700">
             Foto principal
             <input
@@ -568,16 +582,11 @@ function ProductForm(
                 className="h-16 w-20 rounded-xl object-cover"
               />
             )}
-            <label className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-700">
-              <input
-                type="checkbox"
-                checked={form.active}
-                onChange={(event) => field("active", event.target.checked)}
-                className="h-4 w-4 accent-[#00BFFF]"
-              />{" "}
-              Produto ativo
-            </label>
+            {file && <span className="text-xs font-semibold text-slate-500">Nova foto: {file.name}</span>}
           </div>
+          <p className="md:col-span-2 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">Esta foto é a imagem principal do produto. A galeria do site é administrada em outra página.</p>
+          </>}
+          {formTab === "publication" && <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-5"><div><p className="font-black text-slate-900">Visibilidade no catálogo público</p><p className="mt-1 text-sm text-slate-500">Ocultar o produto não apaga nem altera dados de reservas existentes.</p></div><label className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-700"><input type="checkbox" checked={form.active} onChange={(event) => field("active", event.target.checked)} className="h-4 w-4 accent-[#00BFFF]"/>{form.active ? "Publicado" : "Oculto"}</label></div>}
         </div>
         <footer className="flex flex-wrap justify-end gap-3 border-t border-slate-100 bg-slate-50 px-6 py-4 sm:px-8">
           <button
@@ -801,6 +810,11 @@ export default function Admin() {
       Boolean(error),
     );
   };
+  const bulkToggleProducts = async (ids, active) => {
+    if (!ids.length) return;
+    const { error } = await supabase.from("products").update({ active }).in("id", ids);
+    notify(error ? `Erro ao atualizar produtos: ${error.message}` : `${ids.length} produto(s) ${active ? "publicado(s)" : "ocultado(s)"}.`, Boolean(error));
+  };
   const uploadGallery = async (event) => {
     const files = [...(event.target.files || [])];
     if (!files.length) return;
@@ -929,6 +943,7 @@ export default function Admin() {
         }
         onSignOut={() => supabase.auth.signOut()}
         onToggleProduct={toggleProduct}
+        onBulkToggleProducts={bulkToggleProducts}
         onRemoveProduct={(product) =>
           setDeleteTarget({ type: "product", item: product })
         }
