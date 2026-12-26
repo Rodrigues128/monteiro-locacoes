@@ -25,6 +25,10 @@ import AdminDashboard from "@/components/admin/AdminDashboard";
 const emptyProduct = {
   name: "",
   category: "",
+  sku: "",
+  subcategory: "",
+  stock_quantity: "",
+  operational_status: "not_reviewed",
   recommended_age: "Livre",
   size: "Consultar",
   allows_water: false,
@@ -355,7 +359,13 @@ function ProductForm(
     product
       ? {
           ...product,
-          recommended_age: product.recommended_age || "",
+          sku: product.sku || "",
+          subcategory: product.subcategory || "",
+          stock_quantity: product.stockQuantity ?? "",
+          operational_status: product.operationalStatus || "not_reviewed",
+          recommended_age: product.age || "",
+          allows_water: Boolean(product.wet),
+          image_path: product.imagePath || null,
           features: product.features.join("\n"),
           price: product.price ?? "",
         }
@@ -368,9 +378,35 @@ function ProductForm(
   const [categoryBusy, setCategoryBusy] = useState(false);
   const [categoryError, setCategoryError] = useState("");
   const [formTab, setFormTab] = useState("general");
+  const [maintenanceRows, setMaintenanceRows] = useState([]);
+  const [historyRows, setHistoryRows] = useState([]);
+  const [performance, setPerformance] = useState({ bookings: 0, units: 0, revenue: 0 });
+  const [maintenanceTitle, setMaintenanceTitle] = useState("");
+  const [maintenanceQuantity, setMaintenanceQuantity] = useState("1");
+  const [maintenanceStart, setMaintenanceStart] = useState("");
+  const [maintenanceEnd, setMaintenanceEnd] = useState("");
+  const [maintenanceStatus, setMaintenanceStatus] = useState("scheduled");
+  const [maintenanceNotes, setMaintenanceNotes] = useState("");
+  const [maintenanceAffected, setMaintenanceAffected] = useState([]);
+  const [maintenanceReviewed, setMaintenanceReviewed] = useState(false);
+  const [maintenanceBusy, setMaintenanceBusy] = useState(false);
+  const [maintenanceNotice, setMaintenanceNotice] = useState("");
+  const [availabilityDate, setAvailabilityDate] = useState("");
+  const [availabilityEndDate, setAvailabilityEndDate] = useState("");
+  const [availabilityQuantity, setAvailabilityQuantity] = useState("1");
+  const [availabilityResult, setAvailabilityResult] = useState(null);
+  const [availabilityBusy, setAvailabilityBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [closePrompt, setClosePrompt] = useState(false);
   const formRef = useRef(null);
-  const field = (key, value) =>
+  const field = (key, value) => {
+    setDirty(true);
     setForm((current) => ({ ...current, [key]: value }));
+  };
+  const requestClose = () => {
+    if (dirty) { setClosePrompt(true); return; }
+    onCancel();
+  };
   useEffect(() => {
     supabase
       ?.from("product_categories")
@@ -384,6 +420,18 @@ function ProductForm(
         setCategoryOptions(data?.map((item) => item.name) || []);
       });
   }, []);
+  useEffect(() => {
+    if (!product?.id || !supabase) return;
+    Promise.all([
+      supabase.from("product_maintenance").select("*").eq("product_id", product.id).order("start_date", { ascending: false }),
+      supabase.from("product_history_events").select("id, event_type, summary, details, created_at").eq("product_id", product.id).order("created_at", { ascending: false }).limit(50),
+      supabase.from("appointment_items").select("quantity, unit_amount, appointments!inner(id, status)").eq("product_id", product.id).in("appointments.status", ["confirmed", "completed"]),
+    ]).then(([maintenance, history, booked]) => {
+      if (!maintenance.error) setMaintenanceRows(maintenance.data || []);
+      if (!history.error) setHistoryRows(history.data || []);
+      if (!booked.error) setPerformance({ bookings: new Set((booked.data || []).map((item) => item.appointments.id)).size, units: (booked.data || []).reduce((sum, item) => sum + Number(item.quantity || 0), 0), revenue: (booked.data || []).reduce((sum, item) => sum + Number(item.unit_amount || 0) * Number(item.quantity || 0), 0) });
+    });
+  }, [product?.id]);
   const addCategory = async () => {
     const name = newCategory.trim();
     if (!name) return;
@@ -410,6 +458,88 @@ function ProductForm(
     } finally {
       setCategoryBusy(false);
     }
+  };
+  const checkAvailability = async () => {
+    if (!product?.id || !availabilityDate || !availabilityEndDate || !supabase) return;
+    setAvailabilityBusy(true);
+    setAvailabilityResult(null);
+    try {
+      const { data, error } = await supabase.rpc("check_product_inventory", {
+        p_product_id: product.id,
+        p_start_date: availabilityDate,
+        p_end_date: availabilityEndDate,
+        p_quantity: Number(availabilityQuantity) || 1,
+        p_ignore_appointment_id: null,
+      });
+      if (error) throw error;
+      setAvailabilityResult(Array.isArray(data) ? data[0] : data);
+    } catch (error) {
+      onSaved(`Não foi possível conferir a disponibilidade: ${error.message}`, true);
+    } finally {
+      setAvailabilityBusy(false);
+    }
+  };
+  const saveMaintenance = async (event) => {
+    event?.preventDefault?.();
+    if (!product?.id || !supabase) {
+      setMaintenanceNotice("Salve o produto antes de registrar uma manutenção.");
+      return;
+    }
+    if (!maintenanceTitle.trim() || !maintenanceStart || (maintenanceEnd && maintenanceEnd < maintenanceStart)) {
+      setMaintenanceNotice("Preencha o motivo e informe um período válido.");
+      return;
+    }
+    setMaintenanceBusy(true);
+    setMaintenanceNotice("");
+    try {
+      const endDate = maintenanceEnd || "9999-12-31";
+      const { data: impacts, error: impactError } = await supabase
+        .from("appointment_items")
+        .select("quantity, appointments!inner(id, event_date, delivery_date, pickup_date, status, customers(name))")
+        .eq("product_id", product.id)
+        .eq("appointments.status", "confirmed")
+        .lte("appointments.delivery_date", endDate)
+        .gte("appointments.pickup_date", maintenanceStart);
+      if (impactError) throw impactError;
+      const affected = (impacts || []).map((item) => ({
+        id: item.appointments.id,
+        name: Array.isArray(item.appointments.customers) ? item.appointments.customers[0]?.name : item.appointments.customers?.name,
+        quantity: item.quantity,
+      }));
+      setMaintenanceAffected(affected);
+      if (affected.length && !maintenanceReviewed) {
+        setMaintenanceNotice("Há reservas confirmadas neste período. Revise a lista e marque a confirmação antes de salvar.");
+        setMaintenanceBusy(false);
+        return;
+      }
+      const { data, error } = await supabase.from("product_maintenance").insert({
+        product_id: product.id,
+        title: maintenanceTitle.trim(),
+        quantity: Math.max(1, Math.floor(Number(maintenanceQuantity) || 1)),
+        start_date: maintenanceStart,
+        end_date: maintenanceEnd || null,
+        status: maintenanceStatus,
+        notes: maintenanceNotes.trim(),
+      }).select("*").single();
+      if (error) throw error;
+      setMaintenanceRows((rows) => [data, ...rows]);
+      setMaintenanceTitle(""); setMaintenanceQuantity("1"); setMaintenanceStart(""); setMaintenanceEnd(""); setMaintenanceNotes(""); setMaintenanceAffected([]); setMaintenanceReviewed(false);
+      setMaintenanceNotice("Manutenção registrada. A disponibilidade do período já considera esta quantidade.");
+      const { data: refreshedHistory } = await supabase.from("product_history_events").select("id, event_type, summary, details, created_at").eq("product_id", product.id).order("created_at", { ascending: false }).limit(50);
+      if (refreshedHistory) setHistoryRows(refreshedHistory);
+    } catch (error) {
+      setMaintenanceNotice(`Não foi possível salvar a manutenção: ${error.message}`);
+    } finally {
+      setMaintenanceBusy(false);
+    }
+  };
+  const updateMaintenanceStatus = async (entry, status) => {
+    const { data, error } = await supabase.from("product_maintenance").update({ status }).eq("id", entry.id).select("*").single();
+    if (error) { setMaintenanceNotice(`Não foi possível atualizar: ${error.message}`); return; }
+    setMaintenanceRows((rows) => rows.map((row) => row.id === entry.id ? data : row));
+    setMaintenanceNotice("Status da manutenção atualizado.");
+    const { data: refreshedHistory } = await supabase.from("product_history_events").select("id, event_type, summary, details, created_at").eq("product_id", product.id).order("created_at", { ascending: false }).limit(50);
+    if (refreshedHistory) setHistoryRows(refreshedHistory);
   };
   const save = async (event) => {
     event.preventDefault();
@@ -439,6 +569,10 @@ function ProductForm(
         capacity: form.capacity.trim(),
         description: form.description.trim(),
         active: form.active,
+        sku: form.sku.trim() || null,
+        subcategory: form.subcategory.trim() || null,
+        stock_quantity: form.stock_quantity === "" ? null : Number(form.stock_quantity),
+        operational_status: form.operational_status,
         image_path: imagePath,
         price: form.price === "" ? null : Number(form.price),
         features: form.features
@@ -461,8 +595,8 @@ function ProductForm(
   };
   return (
     <div
-      className="fixed inset-0 z-50 grid place-items-center bg-slate-950/45 p-4 backdrop-blur-sm"
-      onClick={onCancel}
+      className="fixed inset-0 z-50 grid place-items-center bg-slate-950/45 p-4 backdrop-blur-sm relative"
+      onClick={requestClose}
     >
       <form
         ref={formRef}
@@ -484,7 +618,7 @@ function ProductForm(
           </div>
           <button
             type="button"
-            onClick={onCancel}
+            onClick={requestClose}
             className="grid h-10 w-10 place-items-center rounded-xl bg-slate-100 text-xl font-medium text-slate-500 transition hover:bg-slate-200"
             aria-label="Fechar"
           >
@@ -492,7 +626,7 @@ function ProductForm(
           </button>
         </header>
         <nav aria-label="Seções do produto" className="flex gap-1 overflow-x-auto border-b border-slate-100 px-6 pt-3 sm:px-8">
-          {[["general", "Geral"], ["price", "Preço"], ["details", "Ficha técnica"], ["photos", "Fotos"], ["publication", "Publicação"]].map(([value, label]) => <button key={value} type="button" onClick={() => setFormTab(value)} className={`shrink-0 border-b-2 px-3 py-3 text-sm font-bold ${formTab === value ? "border-[#00BFFF] text-[#008fc0]" : "border-transparent text-slate-500 hover:text-slate-800"}`}>{label}</button>)}
+          {[["general", "Geral"], ["price", "Preço"], ["details", "Ficha técnica"], ["operations", "Estoque"], ["maintenance", "Manutenção"], ["photos", "Fotos"], ["publication", "Publicação"], ["history", "Histórico"]].map(([value, label]) => <button key={value} type="button" onClick={() => setFormTab(value)} className={`shrink-0 border-b-2 px-3 py-3 text-sm font-bold ${formTab === value ? "border-[#00BFFF] text-[#008fc0]" : "border-transparent text-slate-500 hover:text-slate-800"}`}>{label}</button>)}
         </nav>
         <div className="grid gap-5 overflow-y-auto p-6 sm:p-8 md:grid-cols-2">
           {(formTab === "general" ? [["name", "Nome da atração"], ["category", "Categoria"]] : formTab === "details" ? [["recommended_age", "Idade recomendada (opcional)"], ["size", "Tamanho / medidas"], ["capacity", "Capacidade"]] : []).map(([key, label]) => key === "category" ? (
@@ -570,7 +704,7 @@ function ProductForm(
             <input
               type="file"
               accept="image/*"
-              onChange={(event) => setFile(event.target.files?.[0] || null)}
+              onChange={(event) => { setFile(event.target.files?.[0] || null); setDirty(true); }}
               className="mt-2 block w-full rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3 text-sm font-medium text-slate-500 file:mr-3 file:rounded-lg file:border-0 file:bg-[#00BFFF] file:px-3 file:py-1.5 file:text-sm file:font-bold file:text-white"
             />
           </label>
@@ -586,12 +720,21 @@ function ProductForm(
           </div>
           <p className="md:col-span-2 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">Esta foto é a imagem principal do produto. A galeria do site é administrada em outra página.</p>
           </>}
+          {formTab === "operations" && <>
+            <label className="text-sm font-bold text-slate-700">SKU (opcional)<input value={form.sku} onChange={(event) => field("sku", event.target.value)} placeholder="Ex.: INF-001" className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"/></label>
+            <label className="text-sm font-bold text-slate-700">Subcategoria<input value={form.subcategory} onChange={(event) => field("subcategory", event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"/></label>
+            <label className="text-sm font-bold text-slate-700">Quantidade física<input type="number" min="0" step="1" value={form.stock_quantity} onChange={(event) => field("stock_quantity", event.target.value)} placeholder="Deixe vazio se não foi conferido" className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"/><span className="mt-1 block text-xs font-medium text-slate-500">Vazio = desconhecido; zero = sem unidades.</span></label>
+            <label className="text-sm font-bold text-slate-700">Situação operacional<select value={form.operational_status} onChange={(event) => field("operational_status", event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"><option value="not_reviewed">Não avaliado</option><option value="available">Disponível</option><option value="partially_maintained">Manutenção parcial</option><option value="maintenance">Em manutenção</option><option value="unavailable">Indisponível</option></select></label>
+            <section className="md:col-span-2 rounded-2xl border border-slate-200 p-4"><h3 className="font-black">Disponibilidade por período</h3><p className="mt-1 text-sm text-slate-500">Considera as reservas confirmadas entre entrega e retirada e as manutenções registradas.</p>{!product?.id ? <p className="mt-3 text-sm text-amber-800">Salve o produto para conferir períodos.</p> : <><div className="mt-3 grid gap-3 sm:grid-cols-4"><label className="text-xs font-bold">Entrega<input type="date" value={availabilityDate} onChange={(event) => setAvailabilityDate(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 p-2"/></label><label className="text-xs font-bold">Retirada<input type="date" value={availabilityEndDate} onChange={(event) => setAvailabilityEndDate(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 p-2"/></label><label className="text-xs font-bold">Quantidade<input type="number" min="1" value={availabilityQuantity} onChange={(event) => setAvailabilityQuantity(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 p-2"/></label><button type="button" disabled={!availabilityDate || !availabilityEndDate || availabilityBusy} onClick={checkAvailability} className="self-end rounded-lg bg-slate-950 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">{availabilityBusy ? "Conferindo..." : "Conferir"}</button></div>{availabilityResult && <p role="status" className={`mt-3 rounded-xl p-3 text-sm font-bold ${availabilityResult.can_fulfill ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}>{!availabilityResult.inventory_known ? "Estoque não informado; informe a quantidade física para calcular." : `${availabilityResult.available_quantity} livre(s), ${availabilityResult.reserved_quantity} reservado(s), ${availabilityResult.maintenance_quantity} em manutenção.${availabilityResult.can_fulfill ? " A quantidade solicitada cabe no estoque." : " Estoque insuficiente para a quantidade solicitada."}`}</p>}</>}</section>
+          </>}
+          {formTab === "maintenance" && <section className="md:col-span-2 space-y-4"><div><h3 className="font-black">Manutenção do produto</h3><p className="mt-1 text-sm text-slate-500">Registre unidades fora de circulação e o período.</p></div>{!product?.id ? <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Salve o produto antes de registrar manutenção.</p> : <div className="grid gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2"><label className="text-xs font-bold sm:col-span-2">Motivo<input value={maintenanceTitle} onChange={(event) => { setMaintenanceTitle(event.target.value); setMaintenanceReviewed(false); }} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"/></label><label className="text-xs font-bold">Unidades<input type="number" min="1" value={maintenanceQuantity} onChange={(event) => { setMaintenanceQuantity(event.target.value); setMaintenanceReviewed(false); }} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"/></label><label className="text-xs font-bold">Situação<select value={maintenanceStatus} onChange={(event) => { setMaintenanceStatus(event.target.value); setMaintenanceReviewed(false); }} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"><option value="scheduled">Programada</option><option value="in_progress">Em andamento</option></select></label><label className="text-xs font-bold">Início<input type="date" value={maintenanceStart} onChange={(event) => { setMaintenanceStart(event.target.value); setMaintenanceReviewed(false); }} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"/></label><label className="text-xs font-bold">Fim (opcional)<input type="date" value={maintenanceEnd} onChange={(event) => { setMaintenanceEnd(event.target.value); setMaintenanceReviewed(false); }} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"/><span className="mt-1 block font-medium">Sem data = até encerrar manualmente.</span></label><label className="text-xs font-bold sm:col-span-2">Observações<textarea value={maintenanceNotes} onChange={(event) => setMaintenanceNotes(event.target.value)} className="mt-1 min-h-16 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"/></label>{maintenanceAffected.length > 0 && <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm sm:col-span-2"><p className="font-black">Reservas confirmadas no período ({maintenanceAffected.length})</p><ul className="mt-2">{maintenanceAffected.map((item, index) => <li key={`${item.id}-${index}`}>{item.name || "Cliente"} · {item.quantity} unidade(s)</li>)}</ul><label className="mt-2 flex gap-2 font-semibold"><input type="checkbox" checked={maintenanceReviewed} onChange={(event) => setMaintenanceReviewed(event.target.checked)}/>Revisei as reservas afetadas.</label></div>}<button type="button" disabled={maintenanceBusy} onClick={saveMaintenance} className="rounded-lg bg-slate-950 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{maintenanceBusy ? "Salvando..." : "Registrar manutenção"}</button></div>}{maintenanceNotice && <p role="status" className="rounded-xl bg-cyan-50 p-3 text-sm font-semibold">{maintenanceNotice}</p>}<div className="overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[600px] text-left text-xs"><thead className="bg-slate-50 text-slate-500"><tr><th className="p-3">Período</th><th className="p-3">Motivo</th><th className="p-3">Unidades</th><th className="p-3">Situação</th></tr></thead><tbody>{maintenanceRows.map((entry) => <tr key={entry.id} className="border-t border-slate-100"><td className="p-3">{entry.start_date} – {entry.end_date || "até encerrar"}</td><td className="p-3">{entry.title}</td><td className="p-3">{entry.quantity}</td><td className="p-3"><select value={entry.status} onChange={(event) => updateMaintenanceStatus(entry, event.target.value)} className="rounded-lg border border-slate-200 px-2 py-1"><option value="scheduled">Programada</option><option value="in_progress">Em andamento</option><option value="completed">Concluída</option><option value="cancelled">Cancelada</option></select></td></tr>)}{!maintenanceRows.length && <tr><td colSpan={4} className="p-4 text-center text-slate-500">Nenhuma manutenção registrada.</td></tr>}</tbody></table></div></section>}
+          {formTab === "history" && <section className="md:col-span-2"><h3 className="font-black">Histórico e desempenho</h3><p className="mt-1 text-sm text-slate-500">Indicadores derivados de itens ligados a reservas e alterações registradas automaticamente.</p>{!product?.id ? <p className="mt-3 text-sm text-amber-800">Histórico e desempenho aparecem depois de salvar o produto.</p> : <><div className="mt-4 grid gap-3 sm:grid-cols-3"><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs font-bold text-slate-500">Reservas</p><p className="mt-1 text-xl font-black">{performance.bookings}</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs font-bold text-slate-500">Unidades alugadas</p><p className="mt-1 text-xl font-black">{performance.units}</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs font-bold text-slate-500">Receita dos itens</p><p className="mt-1 text-xl font-black">{new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(performance.revenue)}</p></div></div><ol className="mt-4 space-y-2">{historyRows.map((entry) => <li key={entry.id} className="rounded-xl border border-slate-200 p-3"><p className="text-xs font-semibold text-slate-400">{new Date(entry.created_at).toLocaleString("pt-BR")}</p><p className="mt-1 text-sm font-bold">{entry.summary}</p></li>)}{!historyRows.length && <li className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">Nenhum evento de histórico.</li>}</ol></>}</section>}
           {formTab === "publication" && <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-5"><div><p className="font-black text-slate-900">Visibilidade no catálogo público</p><p className="mt-1 text-sm text-slate-500">Ocultar o produto não apaga nem altera dados de reservas existentes.</p></div><label className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-700"><input type="checkbox" checked={form.active} onChange={(event) => field("active", event.target.checked)} className="h-4 w-4 accent-[#00BFFF]"/>{form.active ? "Publicado" : "Oculto"}</label></div>}
         </div>
         <footer className="flex flex-wrap justify-end gap-3 border-t border-slate-100 bg-slate-50 px-6 py-4 sm:px-8">
           <button
             type="button"
-            onClick={onCancel}
+            onClick={requestClose}
             className="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-600"
           >
             Cancelar
@@ -604,6 +747,7 @@ function ProductForm(
           </button>
         </footer>
       </form>
+      {closePrompt && <div className="absolute inset-0 z-10 grid place-items-center bg-slate-950/45 p-4"><section role="alertdialog" aria-modal="true" aria-labelledby="unsaved-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><h3 id="unsaved-title" className="text-lg font-black">Descartar alterações?</h3><p className="mt-2 text-sm text-slate-600">Há mudanças neste produto que ainda não foram salvas.</p><div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => setClosePrompt(false)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold">Continuar editando</button><button type="button" onClick={onCancel} className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-bold text-white">Descartar</button></div></section></div>}
     </div>
   );
 }

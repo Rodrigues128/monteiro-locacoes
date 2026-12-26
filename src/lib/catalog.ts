@@ -102,6 +102,10 @@ export function mapProduct(product) {
     createdAt: String(product.created_at || ""),
     name: String(product.name),
     category: String(product.category),
+    sku: String(product.sku || ""),
+    subcategory: String(product.subcategory || ""),
+    stockQuantity: product.stock_quantity === null || product.stock_quantity === undefined ? null : Number(product.stock_quantity),
+    operationalStatus: String(product.operational_status || "not_reviewed"),
     age: String(product.recommended_age || ""),
     size: String(product.size || ""),
     wet: Boolean(product.allows_water),
@@ -126,7 +130,7 @@ export async function fetchProducts(includeInactive = false) {
   if (!supabase) throw new Error("Supabase não configurado.");
   let query = supabase
     .from("products")
-    .select("*")
+    .select("id, name, category, recommended_age, size, allows_water, capacity, price, description, features, image_path, active, created_at, updated_at")
     .order("created_at", { ascending: true });
   if (!includeInactive) query = query.eq("active", true);
   const { data, error } = await query;
