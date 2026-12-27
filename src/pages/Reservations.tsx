@@ -5,6 +5,7 @@ import {
   Check,
   ClipboardList,
   Copy,
+  Hash,
   ExternalLink,
   Eye,
   Info,
@@ -27,7 +28,8 @@ import { Link } from "react-router-dom";
 
 /** @typedef {{ id?: string, name?: string, document_number?: string, phone?: string }} Customer */
 /** @typedef {{ id?: string, product_id?: string | null, original_name: string, quantity: number, unit_amount?: number | null }} ReservationItem */
-/** @typedef {{ id: string, message_id?: string | null, event_date: string, start_time?: string | null, end_time?: string | null, delivery_date?: string | null, delivery_time?: string | null, pickup_date?: string | null, pickup_time?: string | null, address?: string | null, venue_type?: string | null, notes?: string | null, cancellation_reason?: string | null, total_amount?: number | null, amount_paid?: number | null, amount_paid_cash?: number | null, amount_paid_pix?: number | null, amount_paid_other?: number | null, third_party_cost?: number | null, monitor_cost?: number | null, other_cost?: number | null, delivered?: boolean, picked_up?: boolean, status: string, customers?: Customer | Customer[], appointment_items?: ReservationItem[] }} Reservation */
+/** @typedef {{ id: string, name: string, color: string }} ReservationLabel */
+/** @typedef {{ id: string, message_id?: string | null, event_date: string, start_time?: string | null, end_time?: string | null, delivery_date?: string | null, delivery_time?: string | null, pickup_date?: string | null, pickup_time?: string | null, address?: string | null, venue_type?: string | null, notes?: string | null, cancellation_reason?: string | null, total_amount?: number | null, amount_paid?: number | null, amount_paid_cash?: number | null, amount_paid_pix?: number | null, amount_paid_other?: number | null, third_party_cost?: number | null, monitor_cost?: number | null, other_cost?: number | null, delivered?: boolean, picked_up?: boolean, status: string, customers?: Customer | Customer[], appointment_items?: ReservationItem[], labels?: ReservationLabel[] }} Reservation */
 
 /** @param {string | null | undefined} value */
 function formatTime(value) {
@@ -234,6 +236,12 @@ export default function Reservations() {
   const [reservations, setReservations] = useState(
     /** @type {Reservation[]} */ [],
   );
+  const [labels, setLabels] = useState(/** @type {ReservationLabel[]} */ ([]));
+  const [labelFilter, setLabelFilter] = useState("");
+  const [newLabelName, setNewLabelName] = useState("");
+  const [newLabelColor, setNewLabelColor] = useState("#ec4899");
+  const [labelManagerOpen, setLabelManagerOpen] = useState(false);
+  const [labelBusy, setLabelBusy] = useState(false);
   const [statusFilter, setStatusFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [selectedMonth, setSelectedMonth] = useState(() => {
@@ -281,6 +289,20 @@ export default function Reservations() {
         )
         .order("event_date", { ascending: true });
       if (error) throw error;
+      const [{ data: labelData, error: labelError }, { data: assignments, error: assignmentError }] = await Promise.all([
+        supabase.from("reservation_labels").select("id, name, color").order("name"),
+        supabase.from("appointment_label_assignments").select("appointment_id, label_id"),
+      ]);
+      if (labelError) throw labelError;
+      if (assignmentError) throw assignmentError;
+      const loadedLabels = /** @type {ReservationLabel[]} */ (labelData || []);
+      const labelsById = new Map(loadedLabels.map((label) => [label.id, label]));
+      const labelsByAppointment = new Map();
+      (assignments || []).forEach(({ appointment_id, label_id }) => {
+        const label = labelsById.get(label_id);
+        if (!label) return;
+        labelsByAppointment.set(appointment_id, [...(labelsByAppointment.get(appointment_id) || []), label]);
+      });
       const { data: productData, error: productsError } = await supabase
         .from("products")
         .select("id, name, price")
@@ -288,7 +310,8 @@ export default function Reservations() {
         .order("name");
       if (productsError) throw productsError;
       setCatalogProducts(productData || []);
-      setReservations(/** @type {Reservation[]} */ data || []);
+      setLabels(loadedLabels);
+      setReservations((/** @type {Reservation[]} */ (data || [])).map((reservation) => ({ ...reservation, labels: labelsByAppointment.get(reservation.id) || [] })));
       if (failedCreations.length) {
         setNotice(
           `${failedCreations.length} revisão(ões) pronta(s) não puderam virar reserva. Abra “Revisar mensagens” para conferir os dados.`,
@@ -352,12 +375,13 @@ export default function Reservations() {
       return (
         matchesStatus &&
         matchesDate &&
+        (!labelFilter || (reservation.labels || []).some((label) => label.id === labelFilter)) &&
         (!normalizedQuery || haystack.includes(normalizedQuery))
       );
     }).sort((a, b) => a.event_date.localeCompare(b.event_date)
       || getReservationSortTime(a).localeCompare(getReservationSortTime(b))
       || (getCustomer(a)?.name || "").localeCompare(getCustomer(b)?.name || "", "pt-BR"));
-  }, [query, reservations, selectedEventDate, selectedMonth, statusFilter]);
+  }, [labelFilter, query, reservations, selectedEventDate, selectedMonth, statusFilter]);
 
   const selectedDayClientCount = useMemo(() => {
     if (!selectedEventDate) return null;
@@ -500,6 +524,7 @@ export default function Reservations() {
       third_party_cost: String(reservation.third_party_cost ?? 0),
       monitor_cost: String(reservation.monitor_cost ?? 0),
       other_cost: String(reservation.other_cost ?? 0),
+      labelIds: (reservation.labels || []).map((label) => label.id),
       services: (reservation.appointment_items || []).map((item) => ({ ...item })),
       removed_service_ids: [],
     });
@@ -588,6 +613,24 @@ export default function Reservations() {
         })),
       });
       if (servicesError) throw servicesError;
+      const selectedLabelIds = editData.labelIds || [];
+      const existingLabelIds = (editingReservation.labels || []).map((label) => label.id);
+      const labelsToAdd = selectedLabelIds.filter((id) => !existingLabelIds.includes(id));
+      const labelsToRemove = existingLabelIds.filter((id) => !selectedLabelIds.includes(id));
+      if (labelsToAdd.length) {
+        const { error: labelsInsertError } = await supabase.from("appointment_label_assignments").insert(
+          labelsToAdd.map((label_id) => ({ appointment_id: editingReservation.id, label_id })),
+        );
+        if (labelsInsertError) throw labelsInsertError;
+      }
+      if (labelsToRemove.length) {
+        const { error: labelsDeleteError } = await supabase
+          .from("appointment_label_assignments")
+          .delete()
+          .eq("appointment_id", editingReservation.id)
+          .in("label_id", labelsToRemove);
+        if (labelsDeleteError) throw labelsDeleteError;
+      }
       setEditingReservation(null);
       setEditData(null);
       await load();
@@ -596,6 +639,47 @@ export default function Reservations() {
       setNotice(`Não foi possível atualizar a reserva: ${error.message}`);
     } finally {
       setEditBusy(false);
+    }
+  };
+
+  const createReservationLabel = async (event) => {
+    event.preventDefault();
+    const name = newLabelName.trim();
+    if (!name) return;
+    setLabelBusy(true);
+    setNotice("");
+    try {
+      const duplicate = labels.some((label) => label.name.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR"));
+      if (duplicate) throw new Error("Já existe uma etiqueta com esse nome.");
+      const { data, error } = await supabase
+        .from("reservation_labels")
+        .insert({ name, color: newLabelColor })
+        .select("id, name, color")
+        .single();
+      if (error) throw error;
+      setLabels((current) => [...current, data].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")));
+      setNewLabelName("");
+      setNotice(`Etiqueta “${data.name}” criada.`);
+    } catch (error) {
+      setNotice(`Não foi possível criar a etiqueta: ${error.message}`);
+    } finally {
+      setLabelBusy(false);
+    }
+  };
+
+  const deleteReservationLabel = async (label) => {
+    if (!window.confirm(`Excluir a etiqueta “${label.name}”? Ela será removida de todas as reservas.`)) return;
+    setLabelBusy(true);
+    try {
+      const { error } = await supabase.from("reservation_labels").delete().eq("id", label.id);
+      if (error) throw error;
+      setLabels((current) => current.filter((item) => item.id !== label.id));
+      setReservations((current) => current.map((reservation) => ({ ...reservation, labels: (reservation.labels || []).filter((item) => item.id !== label.id) })));
+      setNotice(`Etiqueta “${label.name}” excluída.`);
+    } catch (error) {
+      setNotice(`Não foi possível excluir a etiqueta: ${error.message}`);
+    } finally {
+      setLabelBusy(false);
     }
   };
 
@@ -772,6 +856,29 @@ export default function Reservations() {
               ))}
             </div>
           </div>
+          <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3">
+            <label className="text-xs font-bold text-slate-500">
+              Etiqueta
+              <select value={labelFilter} onChange={(event) => setLabelFilter(event.target.value)} className="mt-1 block min-w-48 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700">
+                <option value="">Todas as etiquetas</option>
+                {labels.map((label) => <option key={label.id} value={label.id}>{label.name}</option>)}
+              </select>
+            </label>
+            <button type="button" onClick={() => setLabelManagerOpen((open) => !open)} className="mt-4 inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-700 transition hover:bg-slate-50">
+              <Hash size={16} /> {labelManagerOpen ? "Fechar etiquetas" : "Gerenciar etiquetas"}
+            </button>
+            {labelManagerOpen && <form onSubmit={createReservationLabel} className="mt-4 flex flex-wrap items-center gap-2">
+              <input value={newLabelName} onChange={(event) => setNewLabelName(event.target.value)} maxLength={32} placeholder="Nova etiqueta (ex.: SAV 01)" className="min-w-52 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-cyan-200" />
+              <input aria-label="Cor da etiqueta" type="color" value={newLabelColor} onChange={(event) => setNewLabelColor(event.target.value)} className="h-10 w-12 cursor-pointer rounded-lg border border-slate-200 bg-white p-1" />
+              <button type="submit" disabled={labelBusy || !newLabelName.trim()} className="rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">Criar etiqueta</button>
+              {labels.length > 0 && <div className="flex flex-wrap gap-2">
+                {labels.map((label) => <span key={label.id} className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white py-1 pl-2 pr-1 text-xs font-bold text-slate-700">
+                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: label.color }} />{label.name}
+                  <button type="button" disabled={labelBusy} onClick={() => deleteReservationLabel(label)} className="ml-1 rounded-full p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600" aria-label={`Excluir etiqueta ${label.name}`}><X size={12} /></button>
+                </span>)}
+              </div>}
+            </form>}
+          </div>
           <div className="mt-3 flex flex-wrap items-end gap-3">
             <label className="text-xs font-bold text-slate-500">
               Mês das reservas
@@ -889,7 +996,12 @@ export default function Reservations() {
                           <p className="font-semibold text-slate-700">{formatDate(reservation.pickup_date)}</p>
                           <p className="mt-1 text-xs text-slate-500">{formatTime(reservation.pickup_time)}</p>
                         </td>
-                        <td className="max-w-48 px-4 py-4 font-bold text-slate-900">{formatPersonName(customer?.name) || "Cliente não identificado"}</td>
+                        <td className="max-w-48 px-4 py-4">
+                          <p className="font-bold text-slate-900">{formatPersonName(customer?.name) || "Cliente não identificado"}</p>
+                          {!!reservation.labels?.length && <div className="mt-2 flex max-w-52 flex-wrap gap-1.5">
+                            {reservation.labels.map((label) => <span key={label.id} className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-black" style={{ backgroundColor: `${label.color}24`, color: label.color }}><span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: label.color }} />{label.name}</span>)}
+                          </div>}
+                        </td>
                         <td className="whitespace-nowrap px-4 py-4">
                           {whatsappUrl ? (
                             <a href={whatsappUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 font-bold text-emerald-700 hover:bg-emerald-100" aria-label={`Abrir WhatsApp de ${customer?.name || "cliente"}`}>
@@ -1111,6 +1223,20 @@ export default function Reservations() {
                 <label className="text-sm font-bold text-slate-700">Gasto com monitor (R$)<input type="number" min="0" step="0.01" value={editData.monitor_cost} onChange={(event) => setEditData({ ...editData, monitor_cost: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
                 <label className="text-sm font-bold text-slate-700">Outros gastos (R$)<input type="number" min="0" step="0.01" value={editData.other_cost} onChange={(event) => setEditData({ ...editData, other_cost: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
               </div>
+              <section className="rounded-2xl border border-slate-200 p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div><h3 className="font-black text-slate-800">Etiquetas</h3><p className="mt-1 text-xs text-slate-500">Use mais de uma para separar e localizar esta reserva.</p></div>
+                  <Hash size={18} className="text-[#008fc0]" />
+                </div>
+                {labels.length ? <div className="mt-3 flex flex-wrap gap-2">
+                  {labels.map((label) => {
+                    const selected = (editData.labelIds || []).includes(label.id);
+                    return <button key={label.id} type="button" aria-pressed={selected} onClick={() => setEditData((current) => ({ ...current, labelIds: selected ? current.labelIds.filter((id) => id !== label.id) : [...current.labelIds, label.id] }))} className={`inline-flex items-center gap-2 rounded-full border px-3 py-2 text-sm font-bold transition ${selected ? "border-transparent" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`} style={selected ? { backgroundColor: `${label.color}24`, color: label.color } : undefined}>
+                      <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: label.color }} />{label.name}{selected && <Check size={14} />}
+                    </button>;
+                  })}
+                </div> : <p className="mt-3 text-sm text-slate-500">Nenhuma etiqueta criada. Use “Gerenciar etiquetas” na lista de reservas.</p>}
+              </section>
               <section className="rounded-2xl border border-slate-200 p-4">
                 <h3 className="font-black text-slate-800">Serviços da reserva</h3>
                 <div className="mt-3 space-y-3">
