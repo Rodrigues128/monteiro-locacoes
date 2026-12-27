@@ -1,14 +1,27 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
+  BadgeDollarSign,
+  Boxes,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
   Eye,
   EyeOff,
+  Globe2,
+  History,
+  Images,
   LoaderCircle,
+  ListChecks,
   LockKeyhole,
   Mail,
+  Plus,
+  PackagePlus,
   ShieldCheck,
   Trash2,
   X,
+  Wrench,
 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { fetchAdminGallery, fetchAdminProducts } from "@/lib/adminCatalog";
@@ -378,6 +391,7 @@ function ProductForm(
   const [categoryBusy, setCategoryBusy] = useState(false);
   const [categoryError, setCategoryError] = useState("");
   const [formTab, setFormTab] = useState("general");
+  const [showCategoryForm, setShowCategoryForm] = useState(false);
   const [maintenanceRows, setMaintenanceRows] = useState([]);
   const [historyRows, setHistoryRows] = useState([]);
   const [performance, setPerformance] = useState({ bookings: 0, units: 0, revenue: 0 });
@@ -399,6 +413,31 @@ function ProductForm(
   const [dirty, setDirty] = useState(false);
   const [closePrompt, setClosePrompt] = useState(false);
   const formRef = useRef(null);
+  const sectionContentRef = useRef(null);
+  const formSections = [
+    { value: "general", label: "Informações gerais", icon: ListChecks, description: "Identificação do produto e categoria." },
+    { value: "price", label: "Preços", icon: BadgeDollarSign, description: "Valor de locação e condições comerciais." },
+    { value: "details", label: "Ficha técnica", icon: ClipboardList, description: "Características, descrição e itens inclusos." },
+    { value: "operations", label: "Estoque", icon: Boxes, description: "Quantidade física, situação e disponibilidade." },
+    { value: "photos", label: "Fotos e mídias", icon: Images, description: "Imagem principal exibida no catálogo." },
+    { value: "publication", label: "Publicação", icon: Globe2, description: "Visibilidade do produto para os clientes." },
+    ...(product?.id ? [
+      { value: "maintenance", label: "Manutenção", icon: Wrench, description: "Conservação e períodos fora de circulação." },
+      { value: "history", label: "Histórico", icon: History, description: "Atividade e desempenho deste produto." },
+    ] : []),
+  ];
+  const activeSectionIndex = Math.max(0, formSections.findIndex((section) => section.value === formTab));
+  const activeSection = formSections[activeSectionIndex];
+  const sectionProgress = (section) => {
+    if (section.value === "general") return form.name.trim() && form.category.trim() ? "complete" : "required";
+    if (section.value === "details") return form.description.trim() ? "complete" : "required";
+    if (section.value === "photos") return file || form.image_path ? "complete" : "optional";
+    return "optional";
+  };
+  const selectFormSection = (value) => {
+    setFormTab(value);
+    sectionContentRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  };
   const field = (key, value) => {
     setDirty(true);
     setForm((current) => ({ ...current, [key]: value }));
@@ -439,6 +478,7 @@ function ProductForm(
     if (existing) {
       field("category", existing);
       setNewCategory("");
+      setShowCategoryForm(false);
       return;
     }
     setCategoryBusy(true);
@@ -453,6 +493,7 @@ function ProductForm(
       setCategoryOptions((current) => [...current, data.name].sort((a, b) => a.localeCompare(b, "pt-BR")));
       field("category", data.name);
       setNewCategory("");
+      setShowCategoryForm(false);
     } catch (error) {
       setCategoryError(`Não foi possível adicionar a categoria: ${error.message}`);
     } finally {
@@ -595,53 +636,75 @@ function ProductForm(
   };
   return (
     <div
-      className="fixed inset-0 z-50 grid place-items-center bg-slate-950/45 p-4 backdrop-blur-sm relative"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-0 backdrop-blur-sm sm:p-4"
       onClick={requestClose}
     >
       <form
         ref={formRef}
         onSubmit={save}
         onClick={(event) => event.stopPropagation()}
-        className="flex max-h-[calc(100vh-2rem)] w-full max-w-4xl flex-col overflow-hidden rounded-[2rem] bg-white shadow-2xl"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="product-form-title"
+        className="flex h-dvh w-full flex-col overflow-hidden bg-white shadow-2xl sm:h-[90vh] sm:max-h-[900px] sm:max-w-6xl sm:rounded-3xl"
       >
-        <header className="flex items-start justify-between border-b border-slate-100 px-6 py-5 sm:px-8">
-          <div>
-            <p className="text-xs font-black uppercase tracking-[.18em] text-[#00BFFF]">
-              Catálogo
-            </p>
-            <h2 className="mt-2 text-2xl font-black text-slate-900">
-              {product ? "Editar atração" : "Nova atração"}
-            </h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Preencha os dados que aparecerão para seus clientes.
-            </p>
+        <header className="flex flex-none items-center justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4 sm:px-7 sm:py-5">
+          <div className="flex min-w-0 items-center gap-3.5">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-cyan-50 text-[#008fc0]"><PackagePlus size={22}/></span>
+            <div className="min-w-0">
+              <p className="text-[11px] font-black uppercase tracking-[.16em] text-[#008fc0]">Catálogo · Produto</p>
+              <h2 id="product-form-title" className="mt-0.5 truncate text-xl font-black tracking-tight text-slate-950 sm:text-2xl">
+                {product ? "Editar produto" : "Novo produto"}
+              </h2>
+              <p className="mt-0.5 hidden text-sm text-slate-500 sm:block">
+                {product ? `Atualize as informações de ${product.name}.` : "Cadastre um produto ou serviço no catálogo."}
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={requestClose}
-            className="grid h-10 w-10 place-items-center rounded-xl bg-slate-100 text-xl font-medium text-slate-500 transition hover:bg-slate-200"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-900"
             aria-label="Fechar"
           >
-            ×
+            <X size={19}/>
           </button>
         </header>
-        <nav aria-label="Seções do produto" className="flex gap-1 overflow-x-auto border-b border-slate-100 px-6 pt-3 sm:px-8">
-          {[["general", "Geral"], ["price", "Preço"], ["details", "Ficha técnica"], ["operations", "Estoque"], ["maintenance", "Manutenção"], ["photos", "Fotos"], ["publication", "Publicação"], ["history", "Histórico"]].map(([value, label]) => <button key={value} type="button" onClick={() => setFormTab(value)} className={`shrink-0 border-b-2 px-3 py-3 text-sm font-bold ${formTab === value ? "border-[#00BFFF] text-[#008fc0]" : "border-transparent text-slate-500 hover:text-slate-800"}`}>{label}</button>)}
+        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <nav aria-label="Seções do produto" className="flex flex-none gap-2 overflow-x-auto border-b border-slate-200 bg-slate-50/70 p-3 md:w-64 md:flex-col md:gap-1 md:overflow-y-auto md:border-b-0 md:border-r md:p-4">
+          {formSections.map((section) => {
+            const SectionIcon = section.icon;
+            const status = sectionProgress(section);
+            const selected = formTab === section.value;
+            return <button key={section.value} type="button" onClick={() => selectFormSection(section.value)} aria-current={selected ? "step" : undefined} className={`flex min-w-[174px] items-center gap-3 rounded-xl px-3 py-3 text-left transition md:min-w-0 ${selected ? "bg-white text-slate-950 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:bg-white/80 hover:text-slate-900"}`}>
+              <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${selected ? "bg-cyan-50 text-[#008fc0]" : "bg-white text-slate-400 md:bg-transparent"}`}><SectionIcon size={17}/></span>
+              <span className="min-w-0 flex-1"><span className="block truncate text-xs font-extrabold md:text-sm">{section.label}</span><span className="mt-0.5 hidden text-[11px] font-medium text-slate-400 md:block">{status === "complete" ? "Concluída" : status === "required" ? "Obrigatória" : "Opcional"}</span></span>
+              {status === "complete" ? <Check size={16} className="shrink-0 text-emerald-600"/> : status === "required" ? <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500"/> : null}
+            </button>;
+          })}
         </nav>
-        <div className="grid gap-5 overflow-y-auto p-6 sm:p-8 md:grid-cols-2">
-          {(formTab === "general" ? [["name", "Nome da atração"], ["category", "Categoria"]] : formTab === "details" ? [["recommended_age", "Idade recomendada (opcional)"], ["size", "Tamanho / medidas"], ["capacity", "Capacidade"]] : []).map(([key, label]) => key === "category" ? (
-            <label key={key} className="text-sm font-bold text-slate-700">
-              {label}
-              <select required value={form.category} onChange={(event) => field("category", event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none focus:border-[#00BFFF] focus:bg-white">
+          <main ref={sectionContentRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <div key={formTab} className="animate-in fade-in duration-200 p-5 sm:p-7 lg:p-8">
+              <div className="mb-6 border-b border-slate-100 pb-5">
+                <p className="text-xs font-black uppercase tracking-[.14em] text-[#008fc0]">Etapa {activeSectionIndex + 1} de {formSections.length}</p>
+                <h3 className="mt-1 text-xl font-black tracking-tight text-slate-900">{activeSection.label}</h3>
+                <p className="mt-1 text-sm text-slate-500">{activeSection.description}</p>
+              </div>
+              <div className="grid gap-5 md:grid-cols-2">
+          {(formTab === "general" ? [["name", "Nome do produto"], ["category", "Categoria"]] : formTab === "details" ? [["recommended_age", "Idade recomendada (opcional)"], ["size", "Tamanho / medidas"], ["capacity", "Capacidade"]] : []).map(([key, label]) => key === "category" ? (
+            <div key={key} className="text-sm font-bold text-slate-700">
+              <label htmlFor="product-category" className="block">{label}</label>
+              <select id="product-category" required value={form.category} onChange={(event) => field("category", event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none focus:border-[#00BFFF] focus:bg-white">
                 <option value="">Selecione uma categoria</option>
                 {categoryOptions.map((category) => <option key={category} value={category}>{category}</option>)}
               </select>
-              <div className="mt-2 flex gap-2">
+              <button type="button" onClick={() => { setShowCategoryForm((open) => !open); setCategoryError(""); }} className="mt-2 inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-bold text-[#008fc0] transition hover:bg-cyan-50"><Plus size={14}/>{showCategoryForm ? "Cancelar nova categoria" : "Criar nova categoria"}</button>
+              {showCategoryForm && <div className="mt-2 flex gap-2">
                 <input value={newCategory} onChange={(event) => setNewCategory(event.target.value)} placeholder="Nova categoria" className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium" />
                 <button type="button" disabled={categoryBusy || !newCategory.trim()} onClick={addCategory} className="shrink-0 rounded-xl bg-slate-950 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">{categoryBusy ? "Adicionando..." : "Adicionar"}</button>
-              </div>
+              </div>}
               {categoryError && <span className="mt-1 block text-xs font-semibold text-rose-600">{categoryError}</span>}
-            </label>
+            </div>
           ) : (
             <label key={key} className="text-sm font-bold text-slate-700">
               {label}
@@ -731,20 +794,28 @@ function ProductForm(
           {formTab === "history" && <section className="md:col-span-2"><h3 className="font-black">Histórico e desempenho</h3><p className="mt-1 text-sm text-slate-500">Indicadores derivados de itens ligados a reservas e alterações registradas automaticamente.</p>{!product?.id ? <p className="mt-3 text-sm text-amber-800">Histórico e desempenho aparecem depois de salvar o produto.</p> : <><div className="mt-4 grid gap-3 sm:grid-cols-3"><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs font-bold text-slate-500">Reservas</p><p className="mt-1 text-xl font-black">{performance.bookings}</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs font-bold text-slate-500">Unidades alugadas</p><p className="mt-1 text-xl font-black">{performance.units}</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs font-bold text-slate-500">Receita dos itens</p><p className="mt-1 text-xl font-black">{new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(performance.revenue)}</p></div></div><ol className="mt-4 space-y-2">{historyRows.map((entry) => <li key={entry.id} className="rounded-xl border border-slate-200 p-3"><p className="text-xs font-semibold text-slate-400">{new Date(entry.created_at).toLocaleString("pt-BR")}</p><p className="mt-1 text-sm font-bold">{entry.summary}</p></li>)}{!historyRows.length && <li className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">Nenhum evento de histórico.</li>}</ol></>}</section>}
           {formTab === "publication" && <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-5"><div><p className="font-black text-slate-900">Visibilidade no catálogo público</p><p className="mt-1 text-sm text-slate-500">Ocultar o produto não apaga nem altera dados de reservas existentes.</p></div><label className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-700"><input type="checkbox" checked={form.active} onChange={(event) => field("active", event.target.checked)} className="h-4 w-4 accent-[#00BFFF]"/>{form.active ? "Publicado" : "Oculto"}</label></div>}
         </div>
-        <footer className="flex flex-wrap justify-end gap-3 border-t border-slate-100 bg-slate-50 px-6 py-4 sm:px-8">
+            </div>
+          </main>
+        </div>
+        <footer className="flex flex-none flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3.5 sm:px-7">
+          <span className="hidden text-xs font-semibold text-slate-400 sm:block">Seção {activeSectionIndex + 1} de {formSections.length}</span>
+          <div className="ml-auto flex flex-wrap justify-end gap-2">
           <button
             type="button"
             onClick={requestClose}
-            className="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-600"
+            className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-600 transition hover:bg-slate-50"
           >
             Cancelar
           </button>
+          {activeSectionIndex > 0 && <button type="button" onClick={() => selectFormSection(formSections[activeSectionIndex - 1].value)} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700"><ChevronLeft size={16}/>Voltar</button>}
+          {activeSectionIndex < formSections.length - 1 && <button type="button" onClick={() => selectFormSection(formSections[activeSectionIndex + 1].value)} className="inline-flex items-center gap-1 rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-slate-800">Continuar<ChevronRight size={16}/></button>}
           <button
             disabled={busy}
-            className="rounded-xl bg-[#00BFFF] px-6 py-3 text-sm font-bold text-white shadow-[0_8px_20px_rgba(0,191,255,0.22)] disabled:opacity-60"
+            className="rounded-xl bg-[#00BFFF] px-5 py-2.5 text-sm font-bold text-white shadow-[0_8px_20px_rgba(0,191,255,0.22)] transition hover:bg-[#00a9dc] disabled:opacity-60"
           >
-            {busy ? "Salvando..." : "Salvar atração"}
+            {busy ? "Salvando..." : "Salvar produto"}
           </button>
+          </div>
         </footer>
       </form>
       {closePrompt && <div className="absolute inset-0 z-10 grid place-items-center bg-slate-950/45 p-4"><section role="alertdialog" aria-modal="true" aria-labelledby="unsaved-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><h3 id="unsaved-title" className="text-lg font-black">Descartar alterações?</h3><p className="mt-2 text-sm text-slate-600">Há mudanças neste produto que ainda não foram salvas.</p><div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => setClosePrompt(false)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold">Continuar editando</button><button type="button" onClick={onCancel} className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-bold text-white">Descartar</button></div></section></div>}
