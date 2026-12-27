@@ -343,13 +343,6 @@ function reservationRevenue(reservations, start, end) {
     .reduce((sum, reservation) => sum + Number(reservation.total_amount || 0), 0);
 }
 
-function getPaymentLabel(reservation) {
-  const total = Number(reservation.total_amount || 0);
-  const paid = Number(reservation.amount_paid || 0);
-  if (total > 0 && paid >= total) return "Pago";
-  return paid > 0 ? "Parcial" : "Pendente";
-}
-
 function CrmOverview({
   reservations,
   pendingReviewCount,
@@ -375,36 +368,6 @@ function CrmOverview({
   ), 0);
   const previousRevenue = reservationRevenue(reservations, previousRange.start, previousRange.end);
   const currentMinute = now.getHours() * 60 + now.getMinutes();
-  const operations = reservations.flatMap((reservation) => {
-    const items = [];
-    const deliveryDate = reservation.delivery_date || reservation.event_date;
-    if (deliveryDate === todayKey) {
-      const time = reservation.delivery_time?.slice(0, 5) || "";
-      const [hours, minutes] = time.split(":").map(Number);
-      items.push({
-        id: `${reservation.id}-delivery`,
-        type: "delivery",
-        reservation,
-        time,
-        overdue: !reservation.delivered && Boolean(time) && hours * 60 + minutes < currentMinute,
-        done: Boolean(reservation.delivered),
-      });
-    }
-    const pickupDate = reservation.pickup_date || reservation.event_date;
-    if (pickupDate === todayKey) {
-      const time = reservation.pickup_time?.slice(0, 5) || "";
-      const [hours, minutes] = time.split(":").map(Number);
-      items.push({
-        id: `${reservation.id}-pickup`,
-        type: "pickup",
-        reservation,
-        time,
-        overdue: !reservation.picked_up && Boolean(time) && hours * 60 + minutes < currentMinute,
-        done: Boolean(reservation.picked_up),
-      });
-    }
-    return items;
-  }).sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99"));
   const lateOperationsCount = reservations.reduce((count, reservation) => {
     const deliveryDate = reservation.delivery_date || reservation.event_date;
     const pickupDate = reservation.pickup_date || reservation.event_date;
@@ -490,7 +453,7 @@ function CrmOverview({
     lateOperationsCount > 0 && {
       label: "Entregas ou retiradas atrasadas",
       count: lateOperationsCount,
-      href: "/admin/agenda",
+      href: "/admin/reservas",
       tone: "amber",
     },
     openBalances.length > 0 && {
@@ -549,8 +512,8 @@ function CrmOverview({
 
   const metricCards = [
     { label: "Reservas confirmadas", value: String(confirmed.length), icon: CalendarClock, color: "text-emerald-700", href: "/admin/reservas" },
-    { label: "Entregas de hoje", value: String(reservations.filter((reservation) => (reservation.delivery_date || reservation.event_date) === todayKey).length), icon: PackageCheck, color: "text-sky-700", href: "/admin/agenda" },
-    { label: "Retiradas de hoje", value: String(reservations.filter((reservation) => (reservation.pickup_date || reservation.event_date) === todayKey).length), icon: CalendarDays, color: "text-orange-700", href: "/admin/agenda" },
+    { label: "Entregas de hoje", value: String(reservations.filter((reservation) => (reservation.delivery_date || reservation.event_date) === todayKey).length), icon: PackageCheck, color: "text-sky-700", href: "/admin/reservas" },
+    { label: "Retiradas de hoje", value: String(reservations.filter((reservation) => (reservation.pickup_date || reservation.event_date) === todayKey).length), icon: CalendarDays, color: "text-orange-700", href: "/admin/reservas" },
     { label: "Receita prevista", value: formatMoney(revenueForecast), icon: CircleDollarSign, color: "text-emerald-700", href: "/admin/financeiro" },
     { label: "Valor recebido", value: formatMoney(received), icon: WalletCards, color: "text-teal-700", href: "/admin/financeiro" },
     { label: "A receber", value: formatMoney(receivable), icon: ReceiptText, color: "text-amber-700", href: "/admin/financeiro" },
@@ -591,7 +554,7 @@ function CrmOverview({
         ))}
       </section>
 
-      <div className="grid gap-5 xl:grid-cols-[.9fr_1.35fr]">
+      <div className="grid gap-5">
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between gap-3">
             <div><h3 className="font-black">Pendências</h3><p className="mt-0.5 text-xs text-slate-500">Itens que precisam de atenção</p></div>
@@ -609,38 +572,6 @@ function CrmOverview({
               ))}
             </ul>
           ) : <p className="mt-4 rounded-xl bg-emerald-50 px-3 py-3 text-sm font-semibold text-emerald-900">Nenhuma pendência identificada.</p>}
-        </section>
-
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-4"><div><h3 className="font-black">Operação de hoje</h3><p className="mt-0.5 text-xs text-slate-500">Entregas e retiradas em ordem de horário</p></div><Link to="/admin/agenda" className="text-sm font-bold text-[#008fc0] hover:underline">Abrir agenda</Link></div>
-          {operations.length ? (
-            <div className="divide-y divide-slate-100">
-              {operations.slice(0, 8).map((operation) => {
-                const reservation = operation.reservation;
-                const customer = getCustomer(reservation);
-                const payment = getPaymentLabel(reservation);
-                const services = getServiceNames(reservation);
-                const mapsUrl = reservation.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(reservation.address)}` : "";
-                return (
-                  <article key={operation.id} className="grid gap-2 px-4 py-3 sm:grid-cols-[3.5rem_1fr_auto] sm:items-center">
-                    <p className={`text-sm font-black ${operation.overdue ? "text-rose-700" : "text-slate-800"}`}>{operation.time || "A definir"}</p>
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-black text-slate-900">{customer?.name || "Cliente não identificado"}</p>
-                      <p className="truncate text-xs text-slate-500">{reservation.address || "Endereço a definir"}{reservation.venue_type ? ` · ${reservation.venue_type}` : ""}</p>
-                      <p className="mt-1 truncate text-xs font-medium text-slate-600">{services.join(" · ") || "Sem materiais informados"}</p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
-                      <span className={`rounded-full px-2 py-1 text-[11px] font-black ${operation.type === "delivery" ? "bg-sky-100 text-sky-900" : "bg-orange-100 text-orange-900"}`}>{operation.type === "delivery" ? "Entrega" : "Retirada"}</span>
-                      <span className={`rounded-full px-2 py-1 text-[11px] font-black ${operation.done ? "bg-emerald-100 text-emerald-900" : operation.overdue ? "bg-rose-100 text-rose-900" : "bg-slate-100 text-slate-700"}`}>{operation.done ? "Concluída" : operation.overdue ? "Atrasada" : "Pendente"}</span>
-                      <span className={`rounded-full px-2 py-1 text-[11px] font-black ${payment === "Pago" ? "bg-emerald-100 text-emerald-900" : payment === "Parcial" ? "bg-amber-100 text-amber-900" : "bg-rose-100 text-rose-900"}`}>{payment}</span>
-                      {mapsUrl && <a href={mapsUrl} target="_blank" rel="noreferrer" aria-label={`Ver endereço de ${customer?.name || "cliente"} no Maps`} className="rounded-lg p-1.5 text-[#008fc0] hover:bg-cyan-50"><ExternalLink size={15} /></a>}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          ) : <p className="px-4 py-8 text-center text-sm text-slate-500">Nenhuma entrega ou retirada pendente para hoje.</p>}
-          {operations.length > 8 && <p className="border-t border-slate-100 px-4 py-2 text-xs font-semibold text-slate-500">Mais {operations.length - 8} operação(ões) na agenda.</p>}
         </section>
       </div>
 
@@ -692,7 +623,6 @@ export default function AdminDashboard({ products, gallery, reservations, pendin
           </nav>
           <p className="mt-7 px-3 text-[9px] font-bold uppercase tracking-[.12em] text-[#a3aca5]">Operação diária</p>
           <nav className="mt-3 space-y-1">
-            <SidebarLink href="/admin/agenda" icon={CalendarDays}>Agenda</SidebarLink>
             <SidebarLink href="/admin/reservas" icon={CalendarDays} count={reservations.length}>Reservas</SidebarLink>
             <SidebarLink href="/admin/disponibilidade" icon={CalendarRange}>Disponibilidade</SidebarLink>
             <SidebarLink href="/admin/agendamentos/revisar" icon={ClipboardCheck} count={pendingReviewCount}>Revisar mensagens</SidebarLink>
@@ -729,7 +659,6 @@ export default function AdminDashboard({ products, gallery, reservations, pendin
             <button onClick={() => setTab("overview")} className={`rounded-2xl px-4 py-3 text-sm font-bold ${overviewTab ? "bg-[#00BFFF] text-white" : "bg-white text-slate-600"}`}>Visão geral</button>
             <button onClick={() => setTab("products")} className={`rounded-2xl px-4 py-3 text-sm font-bold ${productsTab ? "bg-[#00BFFF] text-white" : "bg-white text-slate-600"}`}>Catálogo ({products.length})</button>
             <button onClick={() => setTab("gallery")} className={`rounded-2xl px-4 py-3 text-sm font-bold ${galleryTab ? "bg-[#00BFFF] text-white" : "bg-white text-slate-600"}`}>Galeria ({gallery.length})</button>
-            <Link to="/admin/agenda" className="rounded-2xl bg-white px-4 py-3 text-center text-sm font-bold text-slate-600">Agenda</Link>
             <Link to="/admin/reservas" className="rounded-2xl bg-white px-4 py-3 text-center text-sm font-bold text-slate-600">Reservas</Link>
             <Link to="/admin/agendamentos" className="rounded-2xl bg-slate-950 px-4 py-3 text-center text-sm font-bold text-white">Importar mensagem</Link>
           </div>

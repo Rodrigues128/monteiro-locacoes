@@ -34,7 +34,6 @@ const contentItems: NavigationItem[] = [
 ];
 
 const scheduleItems: NavigationItem[] = [
-  { href: "/admin/agenda", label: "Agenda", icon: CalendarDays, exact: true },
   { href: "/admin/reservas", label: "Reservas", icon: CalendarDays, exact: true, countKey: "reservations" },
   { href: "/admin/disponibilidade", label: "Disponibilidade", icon: CalendarDays, exact: true },
   { href: "/admin/agendamentos/revisar", label: "Revisar mensagens", icon: ClipboardCheck, exact: true, countKey: "reviews" },
@@ -121,7 +120,7 @@ export default function AdminWorkspace({ children }: AdminWorkspaceProps) {
           </nav>
 
           <p className="mt-7 px-3 text-[9px] font-bold uppercase tracking-[.12em] text-[#a3aca5]">Operação diária</p>
-          <nav aria-label="Navegação da agenda" className="mt-3 space-y-1">
+          <nav aria-label="Operação diária" className="mt-3 space-y-1">
             <NavigationLinks items={scheduleItems} counts={counts} />
           </nav>
 

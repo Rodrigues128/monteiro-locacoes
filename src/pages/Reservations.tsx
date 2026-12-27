@@ -857,7 +857,7 @@ export default function Reservations() {
         <header className="mt-8 flex flex-wrap items-end justify-between gap-5">
           <div>
             <p className="text-xs font-black uppercase tracking-[.2em] text-[#00BFFF]">
-              Agenda interna
+              Operação diária
             </p>
             <h1 className="mt-2 text-4xl font-black tracking-[-.04em]">
               Reservas
