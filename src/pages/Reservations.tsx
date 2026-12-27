@@ -242,6 +242,7 @@ export default function Reservations() {
   const [newLabelColor, setNewLabelColor] = useState("#ec4899");
   const [labelManagerOpen, setLabelManagerOpen] = useState(false);
   const [labelBusy, setLabelBusy] = useState(false);
+  const [labelSelectionBusyId, setLabelSelectionBusyId] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [selectedMonth, setSelectedMonth] = useState(() => {
@@ -683,6 +684,28 @@ export default function Reservations() {
     }
   };
 
+  const toggleReservationLabel = async (reservation, label, selected) => {
+    const busyKey = `${reservation.id}:${label.id}`;
+    setLabelSelectionBusyId(busyKey);
+    setNotice("");
+    try {
+      const result = selected
+        ? await supabase.from("appointment_label_assignments").insert({ appointment_id: reservation.id, label_id: label.id })
+        : await supabase.from("appointment_label_assignments").delete().eq("appointment_id", reservation.id).eq("label_id", label.id);
+      if (result.error) throw result.error;
+      setReservations((current) => current.map((item) => item.id !== reservation.id ? item : {
+        ...item,
+        labels: selected
+          ? [...(item.labels || []), label]
+          : (item.labels || []).filter((itemLabel) => itemLabel.id !== label.id),
+      }));
+    } catch (error) {
+      setNotice(`Não foi possível atualizar as etiquetas: ${error.message}`);
+    } finally {
+      setLabelSelectionBusyId("");
+    }
+  };
+
   const toggleTrackingStatus = async (reservation, field, label) => {
     setTrackingBusyId(reservation.id);
     setNotice("");
@@ -957,13 +980,14 @@ export default function Reservations() {
         ) : (
           <div className="mt-8 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
             <div className="overflow-x-auto">
-              <table className="min-w-[1750px] w-full text-left text-sm">
+              <table className="min-w-[1850px] w-full text-left text-sm">
                 <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                   <tr>
                     <th className="px-4 py-4">Evento</th>
                     <th className="px-4 py-4">Entrega</th>
                     <th className="px-4 py-4">Retirada</th>
                     <th className="px-4 py-4">Cliente</th>
+                    <th className="px-4 py-4">Etiquetas</th>
                     <th className="px-4 py-4">WhatsApp</th>
                     <th className="px-4 py-4">Endereço / tipo</th>
                     <th className="px-4 py-4">Observações</th>
@@ -996,11 +1020,28 @@ export default function Reservations() {
                           <p className="font-semibold text-slate-700">{formatDate(reservation.pickup_date)}</p>
                           <p className="mt-1 text-xs text-slate-500">{formatTime(reservation.pickup_time)}</p>
                         </td>
-                        <td className="max-w-48 px-4 py-4">
-                          <p className="font-bold text-slate-900">{formatPersonName(customer?.name) || "Cliente não identificado"}</p>
-                          {!!reservation.labels?.length && <div className="mt-2 flex max-w-52 flex-wrap gap-1.5">
-                            {reservation.labels.map((label) => <span key={label.id} className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-black" style={{ backgroundColor: `${label.color}24`, color: label.color }}><span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: label.color }} />{label.name}</span>)}
-                          </div>}
+                        <td className="max-w-48 px-4 py-4 font-bold text-slate-900">{formatPersonName(customer?.name) || "Cliente não identificado"}</td>
+                        <td className="min-w-48 px-4 py-4">
+                          <div className="flex max-w-64 flex-wrap items-center gap-1.5">
+                            {(reservation.labels || []).map((label) => <span key={label.id} className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-black" style={{ backgroundColor: `${label.color}24`, color: label.color }}><span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: label.color }} />{label.name}</span>)}
+                            {!reservation.labels?.length && <span className="text-xs text-slate-400">Sem etiquetas</span>}
+                          </div>
+                          <details className="group relative mt-2">
+                            <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-600 transition hover:border-cyan-300 hover:text-[#008fc0] [&::-webkit-details-marker]:hidden">
+                              <Hash size={13} /> Selecionar etiquetas
+                            </summary>
+                            <div className="absolute left-0 top-full z-30 mt-2 w-56 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+                              {labels.length ? labels.map((label) => {
+                                const selected = (reservation.labels || []).some((item) => item.id === label.id);
+                                const busy = labelSelectionBusyId === `${reservation.id}:${label.id}`;
+                                return <label key={label.id} className={`flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 ${busy ? "opacity-50" : ""}`}>
+                                  <input type="checkbox" checked={selected} disabled={busy} onChange={(event) => toggleReservationLabel(reservation, label, event.target.checked)} className="h-4 w-4 rounded accent-cyan-600" />
+                                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: label.color }} />
+                                  <span>{label.name}</span>
+                                </label>;
+                              }) : <p className="px-2 py-2 text-xs text-slate-500">Crie etiquetas em “Gerenciar etiquetas”.</p>}
+                            </div>
+                          </details>
                         </td>
                         <td className="whitespace-nowrap px-4 py-4">
                           {whatsappUrl ? (
