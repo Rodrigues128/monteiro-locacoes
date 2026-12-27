@@ -551,13 +551,6 @@ function CrmOverview({
             {new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(now)}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Link to="/admin/agendamentos" className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-3.5 py-2.5 text-sm font-bold text-white hover:bg-slate-800"><MessageSquarePlus size={16} /> Nova reserva · importar</Link>
-          <Link to="/admin/orcamentos" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"><FileText size={16} /> Orçamento</Link>
-          <Link to="/admin/financeiro" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"><WalletCards size={16} /> Pagamento</Link>
-          <Link to="/admin/disponibilidade" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"><CalendarRange size={16} /> Disponibilidade</Link>
-          <Link to="/admin/clientes" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"><Users size={16} /> Cliente</Link>
-        </div>
       </header>
 
       <section aria-label="Filtrar visão geral" className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
