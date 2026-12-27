@@ -33,7 +33,7 @@ function App() {
           <Route path="/admin/financeiro" element={<CrmModule module="finance" />} />
           <Route path="/admin/contratos" element={<CrmModule module="contracts" />} />
           <Route path="/admin/recibos" element={<CrmModule module="receipts" />} />
-          <Route path="/admin/disponibilidade" element={<CrmModule module="availability" />} />
+          <Route path="/admin/disponibilidade" element={<Navigate to="/admin/reservas" replace />} />
           <Route path="/admin/estatisticas" element={<CrmModule module="statistics" />} />
           <Route path="/admin/empresa" element={<CrmModule module="company" />} />
           <Route path="*" element={<PageNotFound />} />

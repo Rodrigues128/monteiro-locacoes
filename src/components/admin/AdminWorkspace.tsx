@@ -35,7 +35,6 @@ const contentItems: NavigationItem[] = [
 
 const scheduleItems: NavigationItem[] = [
   { href: "/admin/reservas", label: "Reservas", icon: CalendarDays, exact: true, countKey: "reservations" },
-  { href: "/admin/disponibilidade", label: "Disponibilidade", icon: CalendarDays, exact: true },
   { href: "/admin/agendamentos/revisar", label: "Revisar mensagens", icon: ClipboardCheck, exact: true, countKey: "reviews" },
   { href: "/admin/agendamentos", label: "Importar mensagem", icon: MessageSquarePlus, exact: true },
 ];

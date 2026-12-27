@@ -2,7 +2,6 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
   BarChart3,
   Building2,
-  CalendarDays,
   CheckCircle2,
   ClipboardList,
   Download,
@@ -33,7 +32,6 @@ export type CrmModuleKey =
   | "finance"
   | "contracts"
   | "receipts"
-  | "availability"
   | "statistics"
   | "company";
 
@@ -112,13 +110,6 @@ type Receipt = {
   issued_at: string;
   customers?: Customer | Customer[] | null;
 };
-type AvailabilityBlock = {
-  id: string;
-  title: string;
-  start_at: string;
-  end_at: string;
-  block_type: "unavailable" | "maintenance" | "internal";
-};
 type Notice = { tone: "success" | "error"; message: string } | null;
 
 const moduleMeta: Record<
@@ -158,13 +149,6 @@ const moduleMeta: Record<
     description:
       "Registre os comprovantes emitidos e mantenha o histórico financeiro organizado.",
     icon: ReceiptText,
-  },
-  availability: {
-    eyebrow: "Planejamento",
-    title: "Disponibilidade",
-    description:
-      "Veja os eventos confirmados e bloqueie períodos para manutenção ou operação interna.",
-    icon: CalendarDays,
   },
   statistics: {
     eyebrow: "Inteligência",
@@ -1609,196 +1593,6 @@ function ReceiptsModule({ customers }: { customers: Customer[] }) {
   );
 }
 
-function AvailabilityModule() {
-  const [blocks, setBlocks] = useState<AvailabilityBlock[]>([]);
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
-  const [openForm, setOpenForm] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [notice, setNotice] = useState<Notice>(null);
-  const load = async () => {
-    const [blocksResult, appointmentsResult] = await Promise.all([
-      supabase!
-        .from("availability_blocks")
-        .select("id, title, start_at, end_at, block_type")
-        .order("start_at", { ascending: true }),
-      supabase!
-        .from("appointments")
-        .select("id, event_date, start_time, end_time, status, customers(name)")
-        .in("status", ["confirmed", "draft"])
-        .order("event_date", { ascending: true }),
-    ]);
-    if (blocksResult.error) throw blocksResult.error;
-    if (appointmentsResult.error) throw appointmentsResult.error;
-    setBlocks((blocksResult.data || []) as AvailabilityBlock[]);
-    setAppointments((appointmentsResult.data || []) as Appointment[]);
-  };
-  useEffect(() => {
-    load().catch((error) =>
-      setNotice({
-        tone: "error",
-        message: `Não foi possível carregar a disponibilidade: ${getErrorMessage(error)}`,
-      }),
-    );
-  }, []);
-  const save = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setPending(true);
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    try {
-      const start = String(data.get("start_at") || "");
-      const end = String(data.get("end_at") || "");
-      if (!start || !end || end <= start)
-        throw new Error("Informe um período válido para o bloqueio.");
-      const { error } = await supabase!
-        .from("availability_blocks")
-        .insert({
-          title: String(data.get("title") || "").trim(),
-          block_type: String(data.get("block_type")),
-          start_at: new Date(start).toISOString(),
-          end_at: new Date(end).toISOString(),
-        });
-      if (error) throw error;
-      form.reset();
-      setOpenForm(false);
-      setNotice({
-        tone: "success",
-        message: "Período bloqueado na disponibilidade.",
-      });
-      await load();
-    } catch (error) {
-      setNotice({
-        tone: "error",
-        message: `Não foi possível bloquear o período: ${getErrorMessage(error)}`,
-      });
-    } finally {
-      setPending(false);
-    }
-  };
-  return (
-    <>
-      <ModuleHeader
-        module="availability"
-        action={
-          <button
-            onClick={() => setOpenForm((value) => !value)}
-            className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-5 py-3 text-sm font-bold text-white"
-          >
-            {openForm ? <X size={17} /> : <Plus size={17} />}
-            {openForm ? "Fechar formulário" : "Bloquear período"}
-          </button>
-        }
-      />
-      <NoticeBanner notice={notice} />
-      {openForm && (
-        <Panel className="mt-6">
-          <form
-            onSubmit={save}
-            className="grid gap-4 md:grid-cols-2 lg:grid-cols-4"
-          >
-            <TextInput
-              label="Motivo"
-              name="title"
-              required
-              placeholder="Manutenção dos brinquedos"
-            />
-            <SelectInput label="Tipo" name="block_type">
-              <option value="unavailable">Indisponível</option>
-              <option value="maintenance">Manutenção</option>
-              <option value="internal">Uso interno</option>
-            </SelectInput>
-            <TextInput
-              label="Início"
-              name="start_at"
-              type="datetime-local"
-              required
-            />
-            <TextInput
-              label="Fim"
-              name="end_at"
-              type="datetime-local"
-              required
-            />
-            <div className="md:col-span-2 lg:col-span-4">
-              <FormActions pending={pending} onCancel={() => setOpenForm(false)}>
-                Bloquear agenda
-              </FormActions>
-            </div>
-          </form>
-        </Panel>
-      )}
-      <div className="mt-7 grid gap-6 xl:grid-cols-2">
-        <Panel>
-          <div className="flex items-center gap-3">
-            <CalendarDays className="text-[#00BFFF]" size={20} />
-            <div>
-              <h2 className="font-black">Reservas na agenda</h2>
-              <p className="mt-1 text-sm text-slate-500">
-                Eventos confirmados e rascunhos.
-              </p>
-            </div>
-          </div>
-          <div className="mt-5 divide-y divide-slate-100">
-            {appointments.length ? (
-              appointments.slice(0, 12).map((appointment) => (
-                <article key={appointment.id} className="py-4">
-                  <p className="font-black">
-                    {formatDate(appointment.event_date)} ·{" "}
-                    {appointment.start_time?.slice(0, 5) || "Horário a definir"}
-                  </p>
-                  <p className="mt-1 text-sm text-slate-500">
-                    {getCustomer(appointment.customers)?.name ||
-                      "Cliente a definir"}
-                  </p>
-                </article>
-              ))
-            ) : (
-              <p className="py-8 text-center text-sm text-slate-500">
-                Nenhuma reserva agendada.
-              </p>
-            )}
-          </div>
-        </Panel>
-        <Panel>
-          <div className="flex items-center gap-3">
-            <ClipboardList className="text-amber-500" size={20} />
-            <div>
-              <h2 className="font-black">Bloqueios manuais</h2>
-              <p className="mt-1 text-sm text-slate-500">
-                Períodos sem disponibilidade.
-              </p>
-            </div>
-          </div>
-          <div className="mt-5 divide-y divide-slate-100">
-            {blocks.length ? (
-              blocks.map((block) => (
-                <article key={block.id} className="py-4">
-                  <p className="font-black">{block.title}</p>
-                  <p className="mt-1 text-sm text-slate-500">
-                    {new Intl.DateTimeFormat("pt-BR", {
-                      dateStyle: "short",
-                      timeStyle: "short",
-                    }).format(new Date(block.start_at))}{" "}
-                    até{" "}
-                    {new Intl.DateTimeFormat("pt-BR", {
-                      dateStyle: "short",
-                      timeStyle: "short",
-                    }).format(new Date(block.end_at))}
-                  </p>
-                </article>
-              ))
-            ) : (
-              <p className="py-8 text-center text-sm text-slate-500">
-                Nenhum bloqueio cadastrado.
-              </p>
-            )}
-          </div>
-        </Panel>
-      </div>
-    </>
-  );
-}
-
 function StatisticsModule() {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -2110,7 +1904,6 @@ export default function CrmModule({ module }: { module: CrmModuleKey }) {
         {module === "finance" && <FinanceModule />}
         {module === "contracts" && <ContractsModule customers={customers} />}
         {module === "receipts" && <ReceiptsModule customers={customers} />}
-        {module === "availability" && <AvailabilityModule />}
         {module === "statistics" && <StatisticsModule />}
         {module === "company" && <CompanyModule />}
       </div>

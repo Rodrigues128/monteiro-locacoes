@@ -4,7 +4,6 @@ import {
   Building2,
   CalendarDays,
   CalendarClock,
-  CalendarRange,
   Check,
   ClipboardCheck,
   CircleDollarSign,
@@ -397,11 +396,6 @@ function CrmOverview({
     reservation.event_date < todayKey
       && Number(reservation.total_amount || 0) > Number(reservation.amount_paid || 0)
   ));
-  const selectedBlocks = dashboardData.availabilityBlocks.filter((block) => {
-    const blockStart = localDateKey(new Date(block.start_at));
-    const blockEnd = localDateKey(new Date(block.end_at));
-    return blockStart <= range.end && blockEnd >= range.start;
-  });
   const upcoming = reservations
     .filter((reservation) => reservation.status === "confirmed" && reservation.event_date >= todayKey)
     .sort((a, b) => a.event_date.localeCompare(b.event_date) || (a.start_time || "99:99").localeCompare(b.start_time || "99:99"))
@@ -591,12 +585,8 @@ function CrmOverview({
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-start justify-between gap-3"><div><h3 className="font-black">Disponibilidade e demanda</h3><p className="mt-0.5 text-xs text-slate-500">Materiais mais reservados e bloqueios cadastrados</p></div><Link to="/admin/disponibilidade" className="text-sm font-bold text-[#008fc0] hover:underline">Abrir</Link></div>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <div><p className="text-xs font-black uppercase tracking-wide text-slate-500">Mais reservados</p>{mostReserved.length ? <ul className="mt-2 space-y-2">{mostReserved.map(([name, quantity]) => <li key={name} className="flex items-center justify-between gap-3 text-sm"><span className="truncate font-semibold text-slate-700">{name}</span><span className="shrink-0 rounded-lg bg-cyan-50 px-2 py-1 text-xs font-black text-cyan-900">{quantity}×</span></li>)}</ul> : <p className="mt-2 text-sm text-slate-500">Sem materiais reservados neste período.</p>}</div>
-            <div><p className="text-xs font-black uppercase tracking-wide text-slate-500">Bloqueios no período</p>{selectedBlocks.length ? <ul className="mt-2 space-y-2">{selectedBlocks.slice(0, 4).map((block) => <li key={block.id} className="flex items-center justify-between gap-2 text-sm"><span className="truncate font-semibold text-slate-700">{block.title}</span><span className={`shrink-0 rounded-lg px-2 py-1 text-[11px] font-black ${block.block_type === "maintenance" ? "bg-amber-100 text-amber-900" : "bg-slate-100 text-slate-700"}`}>{block.block_type === "maintenance" ? "Manutenção" : block.block_type === "unavailable" ? "Indisponível" : "Interno"}</span></li>)}</ul> : <p className="mt-2 text-sm text-slate-500">Nenhum bloqueio cadastrado.</p>}</div>
-          </div>
-          <p className="mt-4 rounded-xl bg-slate-50 px-3 py-2.5 text-xs leading-relaxed text-slate-600">O catálogo ainda não informa quantidade física por material; por isso, esta tela não calcula estoque livre nem conflito de brinquedos.</p>
+          <h3 className="font-black">Produtos mais reservados</h3>
+          {mostReserved.length ? <ul className="mt-4 space-y-2">{mostReserved.map(([name, quantity]) => <li key={name} className="flex items-center justify-between gap-3 text-sm"><span className="truncate font-semibold text-slate-700">{name}</span><span className="shrink-0 rounded-lg bg-cyan-50 px-2 py-1 text-xs font-black text-cyan-900">{quantity}×</span></li>)}</ul> : <p className="mt-2 text-sm text-slate-500">Sem materiais reservados neste período.</p>}
         </section>
       </div>
     </section>
@@ -624,7 +614,6 @@ export default function AdminDashboard({ products, gallery, reservations, pendin
           <p className="mt-7 px-3 text-[9px] font-bold uppercase tracking-[.12em] text-[#a3aca5]">Operação diária</p>
           <nav className="mt-3 space-y-1">
             <SidebarLink href="/admin/reservas" icon={CalendarDays} count={reservations.length}>Reservas</SidebarLink>
-            <SidebarLink href="/admin/disponibilidade" icon={CalendarRange}>Disponibilidade</SidebarLink>
             <SidebarLink href="/admin/agendamentos/revisar" icon={ClipboardCheck} count={pendingReviewCount}>Revisar mensagens</SidebarLink>
             <SidebarLink href="/admin/agendamentos" icon={MessageSquarePlus} primary>Importar mensagem</SidebarLink>
           </nav>

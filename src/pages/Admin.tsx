@@ -835,7 +835,6 @@ export default function Admin() {
     financialEntries: [],
     contracts: [],
     quotes: [],
-    availabilityBlocks: [],
   });
   const [dashboardLoading, setDashboardLoading] = useState(true);
   const [dashboardError, setDashboardError] = useState("");
@@ -861,7 +860,6 @@ export default function Admin() {
         financialEntries,
         contracts,
         quotes,
-        availabilityBlocks,
       ] = await Promise.all([
         fetchAdminProducts(),
         fetchAdminGallery(),
@@ -883,10 +881,6 @@ export default function Admin() {
           .in("status", ["pending", "overdue"]),
         supabase.from("contracts").select("id, status").eq("status", "sent"),
         supabase.from("quotes").select("id, event_date, total_amount, status").eq("status", "sent"),
-        supabase
-          .from("availability_blocks")
-          .select("id, title, start_at, end_at, block_type")
-          .order("start_at", { ascending: true }),
       ]);
       const queryError = [
         loadedReservations.error,
@@ -894,7 +888,6 @@ export default function Admin() {
         financialEntries.error,
         contracts.error,
         quotes.error,
-        availabilityBlocks.error,
       ].find(Boolean);
       if (queryError) throw queryError;
       setProducts(loadedProducts);
@@ -905,7 +898,6 @@ export default function Admin() {
         financialEntries: financialEntries.data || [],
         contracts: contracts.data || [],
         quotes: quotes.data || [],
-        availabilityBlocks: availabilityBlocks.data || [],
       });
     } catch (error) {
       setDashboardError(error.message || "Não foi possível carregar os dados da visão geral.");
