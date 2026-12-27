@@ -234,17 +234,31 @@ function ProductCatalog({ products, productForm, setEditing, onToggleProduct, on
 }
 
 function GallerySection({ gallery, onUpload, onUpdate, onRemove }) {
+  const [query, setQuery] = useState("");
+  const [visibility, setVisibility] = useState("all");
+  const filteredGallery = gallery.filter((image) => {
+    const matchesQuery = !query.trim() || image.alt_text.toLocaleLowerCase("pt-BR").includes(query.trim().toLocaleLowerCase("pt-BR"));
+    const matchesVisibility = visibility === "all" || image.active === (visibility === "published");
+    return matchesQuery && matchesVisibility;
+  });
   return (
     <section className="mt-10">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs font-black uppercase tracking-[.18em] text-[#00BFFF]">Conteúdo do site</p>
-          <h2 className="mt-2 text-2xl font-black tracking-[-.03em]">Galeria de fotos</h2>
-          <p className="mt-2 text-sm text-slate-500">Mostre os melhores momentos e montagens dos seus eventos.</p>
+          <h2 className="mt-2 text-2xl font-black tracking-[-.03em]">Fotos da galeria</h2>
+          <p className="mt-2 text-sm text-slate-500">Organize as imagens que aparecem no site público.</p>
         </div>
         <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-slate-950 px-5 py-3 font-bold text-white"><ImagePlus size={18} /> Adicionar fotos<input multiple type="file" accept="image/*" onChange={onUpload} className="hidden" /></label>
       </div>
-      {!gallery.length ? <EmptyState icon={Images} title="Sua galeria ainda está vazia" description="Envie fotos reais dos brinquedos e eventos para gerar confiança."><label className="mt-6 cursor-pointer rounded-xl bg-[#00BFFF] px-5 py-3 text-sm font-bold text-white">Enviar primeiras fotos<input multiple type="file" accept="image/*" onChange={onUpload} className="hidden" /></label></EmptyState> : <div className="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{gallery.map((image) => <GalleryImageCard key={image.id} image={image} onUpdate={onUpdate} onRemove={onRemove} />)}</div>}
+      {!!gallery.length && <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-3 sm:flex-row sm:items-center">
+        <label className="relative min-w-0 flex-1"><Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar pela descrição da foto" className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-3 text-sm outline-none transition focus:border-[#00BFFF] focus:bg-white"/></label>
+        <div className="flex gap-1 rounded-xl bg-slate-100 p-1" aria-label="Filtrar fotos por publicação">
+          {[ ["all", "Todas"], ["published", "Publicadas"], ["hidden", "Ocultas"] ].map(([value, label]) => <button key={value} type="button" onClick={() => setVisibility(value)} aria-pressed={visibility === value} className={`rounded-lg px-3 py-2 text-xs font-bold transition ${visibility === value ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}>{label}</button>)}
+        </div>
+        <span className="px-1 text-xs font-semibold text-slate-500">{filteredGallery.length} de {gallery.length} fotos</span>
+      </div>}
+      {!gallery.length ? <EmptyState icon={Images} title="Sua galeria ainda está vazia" description="Envie fotos de brinquedos e eventos para mostrar o trabalho da equipe no site."><label className="mt-6 cursor-pointer rounded-xl bg-[#00BFFF] px-5 py-3 text-sm font-bold text-white">Enviar primeiras fotos<input multiple type="file" accept="image/*" onChange={onUpload} className="hidden" /></label></EmptyState> : !filteredGallery.length ? <div className="mt-6 rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center"><p className="font-bold text-slate-700">Nenhuma foto encontrada</p><p className="mt-1 text-sm text-slate-500">Tente outra busca ou altere o filtro de publicação.</p></div> : <div className="mt-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{filteredGallery.map((image) => <GalleryImageCard key={image.id} image={image} onUpdate={onUpdate} onRemove={onRemove} />)}</div>}
     </section>
   );
 }
@@ -723,10 +737,10 @@ export default function AdminDashboard({ products, gallery, reservations, pendin
           {!overviewTab && productsTab && (<section aria-label="Resumo do catálogo" className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3">
             <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-cyan-50 text-[#00BFFF]"><PackageCheck size={20}/></span><div><p className="text-sm font-black">Catálogo de produtos</p><p className="text-xs text-slate-500">{products.length} produtos · {activeProducts} publicados</p></div></div><Link to="/" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"><ExternalLink size={15}/> Ver catálogo público</Link>
           </section>)}
-          {!overviewTab && galleryTab && (<section className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            <article className="rounded-3xl bg-gradient-to-br from-[#00BFFF] to-[#008fc0] p-6 text-white shadow-[0_14px_30px_rgba(0,191,255,0.2)]"><p className="text-sm font-bold text-white/80">Produtos publicados</p><p className="mt-3 text-4xl font-black">{activeProducts}<span className="ml-1 text-lg text-white/70">de {products.length}</span></p><p className="mt-5 text-xs font-semibold text-white/80">Itens ativos aparecem no catálogo público.</p></article>
-            <article className="rounded-3xl border border-slate-200 bg-white p-6"><p className="text-sm font-bold text-slate-500">Fotos publicadas</p><p className="mt-3 text-4xl font-black text-slate-900">{activeGallery}<span className="ml-1 text-lg text-slate-400">de {gallery.length}</span></p><p className="mt-5 text-xs font-semibold text-slate-400">A galeria ajuda o cliente a confiar na montagem.</p></article>
-            <Link to="/admin/agendamentos" className="group rounded-3xl border border-slate-200 bg-white p-6 transition hover:-translate-y-0.5 hover:border-cyan-200 hover:shadow-lg"><span className="grid h-10 w-10 place-items-center rounded-xl bg-cyan-50 text-[#00BFFF]"><CalendarDays size={20} /></span><p className="mt-4 font-black">Nova reserva</p><p className="mt-2 text-sm leading-relaxed text-slate-500">Importe a mensagem recebida e confirme o agendamento em poucos passos.</p><span className="mt-4 inline-flex text-sm font-bold text-[#008fc0]">Abrir agenda →</span></Link>
+          {!overviewTab && galleryTab && (<section aria-label="Resumo da galeria" className="mt-5 grid gap-3 sm:grid-cols-3">
+            <article className="rounded-2xl border border-slate-200 bg-white p-4"><p className="text-xs font-bold text-slate-500">Total de fotos</p><p className="mt-2 text-3xl font-black text-slate-900">{gallery.length}</p></article>
+            <article className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4"><p className="text-xs font-bold text-emerald-800">Publicadas</p><p className="mt-2 text-3xl font-black text-emerald-900">{activeGallery}</p></article>
+            <article className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><p className="text-xs font-bold text-slate-500">Ocultas</p><p className="mt-2 text-3xl font-black text-slate-800">{gallery.length - activeGallery}</p></article>
           </section>)}
 
           {overviewTab ? <CrmOverview reservations={reservations} pendingReviewCount={pendingReviewCount} dashboardData={dashboardData} dashboardLoading={dashboardLoading} dashboardError={dashboardError} /> : productsTab ? <ProductCatalog products={products} productForm={productForm} setEditing={setEditing} onToggleProduct={onToggleProduct} onBulkToggleProducts={onBulkToggleProducts} onRemoveProduct={onRemoveProduct} /> : <GallerySection gallery={gallery} onUpload={onUploadGallery} onUpdate={onUpdateGallery} onRemove={onRemoveGallery} />}
