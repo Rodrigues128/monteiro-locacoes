@@ -8,6 +8,8 @@ import Gallery from "@/components/site/Gallery";
 import Testimonials from "@/components/site/Testimonials";
 import Footer from "@/components/site/Footer";
 import CartDrawer from "@/components/site/CartDrawer";
+import FloatingWhatsApp from "@/components/site/FloatingWhatsApp";
+import { Check } from "lucide-react";
 
 const CART_KEY = "monteiro-locacoes-cart";
 const CART_DRAFT_VERSION = 1;
@@ -106,6 +108,7 @@ export default function Home() {
   const [cartDraft, setCartDraft] = useState<CartDraft>(loadCartDraft);
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const [noticeProduct, setNoticeProduct] = useState("");
   const cart = cartDraft.items;
 
   useEffect(() => {
@@ -136,7 +139,8 @@ export default function Home() {
         ? draft.items
         : [...draft.items, { ...product, quantity: 1 }],
     }));
-    setNotice(`${product.name} foi adicionado à sacola`);
+    setNotice("Item adicionado à sacola");
+    setNoticeProduct(product.name);
   };
 
   const changeQuantity = (id: string, change: number) => {
@@ -183,15 +187,18 @@ export default function Home() {
           setCartDraft((draft) => ({ ...draft, eventTime }))
         }
       />
+      <FloatingWhatsApp hidden={open} />
       <div
+        role="status"
         aria-live="polite"
-        className={`fixed bottom-5 left-1/2 z-[60] -translate-x-1/2 rounded-full bg-slate-950 px-5 py-3 text-sm font-bold text-white shadow-xl transition ${
+        className={`fixed bottom-5 left-1/2 z-[70] flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 items-center gap-3 rounded-2xl border border-emerald-100 bg-white px-4 py-3.5 text-left text-sm font-bold text-gray-900 shadow-[0_16px_48px_-18px_rgba(15,23,42,0.35)] transition duration-300 sm:bottom-7 ${
           notice
             ? "translate-y-0 opacity-100"
             : "pointer-events-none translate-y-4 opacity-0"
         }`}
       >
-        {notice}
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600"><Check size={18} strokeWidth={3} /></span>
+        <span className="min-w-0"><span className="block">{notice}</span><span className="mt-0.5 block truncate text-xs font-medium text-gray-500">{noticeProduct}</span></span>
       </div>
     </main>
   );

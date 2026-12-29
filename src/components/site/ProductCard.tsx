@@ -1,9 +1,7 @@
-import { ArrowUpRight, Check } from "lucide-react";
+import { ArrowUpRight, Check, Eye } from "lucide-react";
 import { Image } from "@/components/ui/image";
-import WhatsAppIcon from "@/components/WhatsAppIcon";
 import { hasProductDetails } from "@/lib/catalog";
 
-const WHATSAPP = "https://wa.me/5567981396452";
 const currency = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
@@ -15,22 +13,9 @@ const currency = new Intl.NumberFormat("pt-BR", {
 export default function ProductCard(
   /** @type {ProductCardProps} */ { product, onAdd, onDetails, added },
 ) {
-  const priceLabel =
-    product.price === null ? "valor sob consulta" : currency.format(product.price);
-  const waLink = `${WHATSAPP}?text=${encodeURIComponent(`Olá! Tenho interesse em alugar: ${product.name} (${priceLabel})`)}`;
-  const showDetails =
-    [product.size, product.age, product.capacity].some(hasProductDetails) ||
-    product.wet;
-
   return (
     <article className="group flex flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-xl">
-      {showDetails ? (
-        <button
-          type="button"
-          onClick={() => onDetails(product)}
-          className="group/image relative block h-56 w-full overflow-hidden bg-gray-50 text-left"
-          aria-label={`Ver detalhes de ${product.name}`}
-        >
+      <button type="button" onClick={() => onDetails(product)} className="group/image relative block h-48 w-full overflow-hidden bg-gray-50 text-left sm:h-52" aria-label={`Ver detalhes de ${product.name}`}>
           <Image
             src={product.image}
             onError={(event) => {
@@ -48,53 +33,30 @@ export default function ProductCard(
           <span className="absolute bottom-4 right-4 grid h-10 w-10 place-items-center rounded-full bg-[#00BFFF] text-white opacity-0 shadow-lg transition group-hover:opacity-100">
             <ArrowUpRight size={18} />
           </span>
-        </button>
-      ) : (
-        <div className="relative h-56 w-full overflow-hidden bg-gray-50">
-          <Image
-            src={product.image}
-            onError={(event) => {
-              event.currentTarget.src = product.fallbackImage;
-            }}
-            alt={product.name}
-            className="h-full w-full"
-            fittingType="fill"
-          />
-        </div>
-      )}
-      <div className="flex flex-1 flex-col p-6">
-        <h3 className="text-xl font-black text-gray-900">{product.name}</h3>
+      </button>
+      <div className="flex flex-1 flex-col p-4 sm:p-5">
+        <h3 className="line-clamp-2 min-h-12 text-lg font-black text-gray-900 sm:text-xl">{product.name}</h3>
         {product.description && (
-          <p className="mt-1.5 text-sm leading-relaxed text-gray-500">
+          <p className="mt-1.5 line-clamp-2 min-h-10 text-sm leading-relaxed text-gray-500">
             {product.description}
           </p>
         )}
-        {product.features.length > 0 && (
-          <ul className="mt-4 space-y-2">
-            {product.features.map((feature) => (
-              <li
-                key={feature}
-                className="flex items-center gap-2.5 text-sm text-gray-600"
-              >
-                <span className="h-2 w-2 shrink-0 rounded-full bg-[#00BFFF]" />
-                {feature}
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="mt-5">
+        <div className="mt-auto pt-4">
           <p className="text-xs text-gray-400">
             {product.price === null ? "Consulte a equipe" : "A partir de"}
           </p>
-          <p className="text-2xl font-black text-gray-900">
+          <p className="text-xl font-black text-gray-900 sm:text-2xl">
             {product.price === null ? "Sob consulta" : currency.format(product.price)}
           </p>
         </div>
-        <div className="mt-5 flex gap-2">
+        <div className="mt-4 grid grid-cols-[auto_1fr] gap-2">
+          <button type="button" onClick={() => onDetails(product)} className="inline-flex items-center justify-center gap-1.5 rounded-full border border-gray-200 px-3.5 py-3 text-xs font-bold text-gray-600 transition hover:border-cyan-200 hover:bg-cyan-50 hover:text-cyan-800" aria-label={`Detalhes de ${product.name}`}>
+            <Eye size={15} /> Detalhes
+          </button>
           <button
             onClick={() => onAdd(product)}
             disabled={added}
-            className={`flex-1 rounded-full py-3 text-sm font-bold transition ${added ? "cursor-default bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}
+            className={`rounded-full py-3 text-sm font-bold transition ${added ? "cursor-default bg-emerald-50 text-emerald-700" : "bg-[#00BFFF] text-white hover:brightness-105"}`}
           >
             {added ? (
               <span className="inline-flex items-center gap-1.5">
@@ -105,14 +67,6 @@ export default function ProductCard(
               "Adicionar"
             )}
           </button>
-          <a
-            href={waLink}
-            target="_blank"
-            rel="noreferrer"
-            className="flex flex-[1.4] items-center justify-center gap-2 rounded-full bg-[#25D366] py-3 text-sm font-bold text-white transition hover:brightness-110"
-          >
-            <WhatsAppIcon size={17} white /> Falar no WhatsApp
-          </a>
         </div>
       </div>
     </article>

@@ -126,6 +126,8 @@ export function mapProduct(product) {
   };
 }
 
+export type Product = ReturnType<typeof mapProduct>;
+
 export async function fetchProducts(includeInactive = false) {
   if (!supabase) throw new Error("Supabase não configurado.");
   let query = supabase
@@ -170,6 +172,56 @@ export async function fetchPublicProducts() {
     }
 
     return { products: fallbackProducts, source: "fallback" as const, updatedAt: null };
+  }
+}
+
+export async function fetchPublicProductCategories() {
+  try {
+    if (!supabase) throw new Error("Supabase não configurado.");
+    const { data, error } = await supabase
+      .from("products")
+      .select("category")
+      .eq("active", true)
+      .order("category", { ascending: true });
+    if (error) throw error;
+    return {
+      categories: [...new Set((data || []).map((product) => String(product.category || "").trim()).filter(Boolean))],
+      source: "live" as const,
+    };
+  } catch {
+    const cached = readCache<ReturnType<typeof mapProduct>>(PRODUCTS_CACHE_KEY);
+    const products = cached?.data || fallbackProducts;
+    return {
+      categories: [...new Set(products.filter((product) => product.active).map((product) => product.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR")),
+      source: cached ? "cache" as const : "fallback" as const,
+    };
+  }
+}
+
+export async function fetchPublicProductsByCategory(category: string, offset = 0, limit = 6) {
+  const productColumns = "id, name, category, recommended_age, size, allows_water, capacity, price, description, features, image_path, active, created_at, updated_at";
+  try {
+    if (!supabase) throw new Error("Supabase não configurado.");
+    const { data, error } = await supabase
+      .from("products")
+      .select(productColumns)
+      .eq("active", true)
+      .eq("category", category)
+      .order("created_at", { ascending: true })
+      .range(offset, offset + limit);
+    if (error) throw error;
+    const rows = data || [];
+    const page = rows.slice(0, limit).map(mapProduct);
+    const cached = readCache<ReturnType<typeof mapProduct>>(PRODUCTS_CACHE_KEY);
+    const merged = new Map((cached?.data || []).map((product) => [product.id, product]));
+    page.forEach((product) => merged.set(product.id, product));
+    writeCache(PRODUCTS_CACHE_KEY, [...merged.values()]);
+    return { products: page, hasMore: rows.length > limit, source: "live" as const };
+  } catch {
+    const cached = readCache<ReturnType<typeof mapProduct>>(PRODUCTS_CACHE_KEY);
+    const products = (cached?.data || fallbackProducts).filter((product) => product.active && product.category === category);
+    const page = products.slice(offset, offset + limit + 1);
+    return { products: page.slice(0, limit), hasMore: page.length > limit, source: cached ? "cache" as const : "fallback" as const };
   }
 }
 

@@ -39,7 +39,6 @@ export default function ProductDetail(
   const hasSpecifications =
     [product.size, product.age, product.capacity].some(hasProductDetails) ||
     product.wet;
-  if (!hasSpecifications) return null;
 
   const needed = getDimensions(product.size);
   const hasMeasurements = Number(width) > 0 && Number(length) > 0;
@@ -61,7 +60,7 @@ export default function ProductDetail(
         onClick={(
           /** @type {import("react").MouseEvent<HTMLDivElement>} */ event,
         ) => event.stopPropagation()}
-        className="w-full max-w-lg rounded-t-3xl border border-gray-100 bg-white p-7 shadow-2xl sm:rounded-3xl sm:p-9"
+        className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-gray-100 bg-white p-6 shadow-2xl sm:rounded-3xl sm:p-9"
       >
         <div className="flex justify-between gap-4">
           <div>
@@ -124,6 +123,15 @@ export default function ProductDetail(
           </div>
         )}
 
+        {product.features?.length > 0 && (
+          <div className="mt-5 rounded-2xl bg-gray-50 p-4">
+            <p className="text-xs font-black uppercase tracking-wider text-gray-400">O que está incluso</p>
+            <ul className="mt-3 space-y-2">
+              {product.features.map((feature) => <li key={feature} className="flex items-center gap-2 text-sm text-gray-700"><Check size={15} className="shrink-0 text-emerald-600" />{feature}</li>)}
+            </ul>
+          </div>
+        )}
+
         {needed && (
           <fieldset>
             <legend className="text-sm font-bold text-gray-700">
@@ -173,6 +181,9 @@ export default function ProductDetail(
               : "Consulte nossa equipe para avaliar a montagem com segurança."}
           </p>
         )}
+
+        <p className="mt-5 text-xs font-semibold text-gray-400">{product.price === null ? "Consulte a equipe" : "A partir de"}</p>
+        <p className="text-2xl font-black text-gray-900">{product.price === null ? "Sob consulta" : new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(product.price)}</p>
 
         <button
           onClick={() => onAdd(product)}

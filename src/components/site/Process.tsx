@@ -1,5 +1,4 @@
 import { CalendarDays, CheckCircle2, PartyPopper, Truck } from "lucide-react";
-import WhatsAppIcon from "@/components/WhatsAppIcon";
 const steps = [
   {
     icon: CalendarDays,
@@ -52,17 +51,6 @@ export default function Process() {
               <p className="mt-2 leading-relaxed text-gray-500">{s.text}</p>
             </div>
           ))}
-        </div>
-        <div className="mt-12 text-center">
-          <a
-            href="https://wa.me/5567981396452"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-2 rounded-full bg-[#25D366] px-8 py-4 font-bold text-white shadow-lg transition hover:brightness-110"
-          >
-            <WhatsAppIcon size={20} white />
-            Fale Conosco no WhatsApp
-          </a>
         </div>
       </div>
     </section>

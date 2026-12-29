@@ -82,6 +82,8 @@ export default function CartDrawer(
 ) {
   const closeButton = useRef(/** @type {HTMLButtonElement | null} */ (null));
   const dateInput = useRef(/** @type {HTMLInputElement | null} */ (null));
+  const touchStartX = useRef(/** @type {number | null} */ (null));
+  const [revealedRemoveId, setRevealedRemoveId] = useState("");
   const [dateError, setDateError] = useState("");
   const [timeInput, setTimeInput] = useState(time);
   const [timeError, setTimeError] = useState("");
@@ -279,43 +281,61 @@ export default function CartDrawer(
             </div>
           )}
           {items.map((item) => (
-            <div key={item.id} className="rounded-xl bg-gray-50 p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="font-bold text-gray-900">{item.name}</p>
-                  <p className="text-sm text-gray-400">
-                    {item.price === null
-                      ? "Valor sob consulta"
-                      : currency.format(item.price * (item.quantity || 1))}
-                  </p>
+            <div key={item.id} className="relative overflow-hidden rounded-xl bg-rose-600">
+              <button type="button" onClick={() => { onRemove(item.id); setRevealedRemoveId(""); }} className="absolute inset-y-0 right-0 flex w-20 flex-col items-center justify-center gap-1 text-white" aria-label={`Remover ${item.name}`}>
+                <Trash2 size={18} />
+                <span className="text-[10px] font-bold">Remover</span>
+              </button>
+              <div
+                onTouchStart={(event) => { touchStartX.current = event.touches[0]?.clientX ?? null; }}
+                onTouchEnd={(event) => {
+                  if (touchStartX.current === null) return;
+                  const delta = event.changedTouches[0]?.clientX - touchStartX.current;
+                  if (delta < -45) setRevealedRemoveId(item.id);
+                  if (delta > 45) setRevealedRemoveId("");
+                  touchStartX.current = null;
+                }}
+                className={`touch-pan-y relative rounded-xl bg-gray-50 p-4 transition-transform duration-200 ${revealedRemoveId === item.id ? "-translate-x-20" : "translate-x-0"}`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate font-bold text-gray-900">{item.name}</p>
+                    <p className="text-sm text-gray-400">
+                      {item.price === null
+                        ? "Valor sob consulta"
+                        : currency.format(item.price * (item.quantity || 1))}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { onRemove(item.id); setRevealedRemoveId(""); }}
+                    className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-rose-50 text-rose-600 transition hover:bg-rose-100 focus-visible:outline-rose-500"
+                    aria-label={`Excluir ${item.name} da sacola`}
+                    title="Remover da sacola"
+                  >
+                    <Trash2 size={17} />
+                  </button>
                 </div>
-                <button
-                  onClick={() => onRemove(item.id)}
-                  className="text-gray-300 hover:text-red-500 focus-visible:outline-red-500"
-                  aria-label={`Remover ${item.name}`}
-                >
-                  <Trash2 size={18} />
-                </button>
-              </div>
-              <div className="mt-3 inline-flex items-center rounded-full border border-gray-200 bg-white p-1">
-                <button
-                  onClick={() => onQuantityChange(item.id, -1)}
-                  disabled={(item.quantity || 1) === 1}
-                  className="grid h-7 w-7 place-items-center rounded-full text-gray-500 hover:bg-gray-100 disabled:opacity-30"
-                  aria-label={`Diminuir quantidade de ${item.name}`}
-                >
-                  <Minus size={14} />
-                </button>
-                <span className="w-8 text-center text-sm font-black">
-                  {item.quantity || 1}
-                </span>
-                <button
-                  onClick={() => onQuantityChange(item.id, 1)}
-                  className="grid h-7 w-7 place-items-center rounded-full text-gray-500 hover:bg-gray-100"
-                  aria-label={`Aumentar quantidade de ${item.name}`}
-                >
-                  <Plus size={14} />
-                </button>
+                <div className="mt-3 inline-flex items-center rounded-full border border-gray-200 bg-white p-1">
+                  <button
+                    onClick={() => onQuantityChange(item.id, -1)}
+                    disabled={(item.quantity || 1) === 1}
+                    className="grid h-7 w-7 place-items-center rounded-full text-gray-500 hover:bg-gray-100 disabled:opacity-30"
+                    aria-label={`Diminuir quantidade de ${item.name}`}
+                  >
+                    <Minus size={14} />
+                  </button>
+                  <span className="w-8 text-center text-sm font-black">
+                    {item.quantity || 1}
+                  </span>
+                  <button
+                    onClick={() => onQuantityChange(item.id, 1)}
+                    className="grid h-7 w-7 place-items-center rounded-full text-gray-500 hover:bg-gray-100"
+                    aria-label={`Aumentar quantidade de ${item.name}`}
+                  >
+                    <Plus size={14} />
+                  </button>
+                </div>
               </div>
             </div>
           ))}

@@ -1,6 +1,5 @@
 import { ArrowDownRight, ShieldCheck } from "lucide-react";
 import { Image } from "@/components/ui/image";
-import WhatsAppIcon from "@/components/WhatsAppIcon";
 
 export default function Hero() {
   return (
@@ -26,14 +25,6 @@ export default function Hero() {
               className="inline-flex items-center gap-2 rounded-full bg-[#00BFFF] px-7 py-4 font-bold text-white transition hover:brightness-110"
             >
               Ver atrações <ArrowDownRight size={18} />
-            </a>
-            <a
-              href="https://wa.me/5567981396452"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-2 rounded-full bg-[#25D366] px-7 py-4 font-bold text-white transition hover:brightness-110"
-            >
-              <WhatsAppIcon size={19} white /> Consultar data
             </a>
           </div>
         </div>

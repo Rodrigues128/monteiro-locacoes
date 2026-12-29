@@ -1,8 +1,5 @@
-import { ArrowUpRight, Instagram, Mail, MapPin, Phone } from "lucide-react";
+import { Instagram, Mail, MapPin, Phone } from "lucide-react";
 import { Image } from "@/components/ui/image";
-import WhatsAppIcon from "@/components/WhatsAppIcon";
-
-const WHATSAPP = "https://wa.me/5567981396452";
 
 const quickLinks = [
   ["Atrações", "#atracoes"],
@@ -28,7 +25,7 @@ export default function Footer() {
             </p>
           </div>
 
-          <div className="mx-auto mb-10 grid max-w-3xl gap-3 sm:grid-cols-3 sm:gap-6">
+          <div className="mx-auto mb-10 grid max-w-3xl gap-3 sm:grid-cols-2 sm:gap-6">
             <a
               href="tel:+5567981396452"
               className="flex items-center gap-4 rounded-2xl border border-gray-200 bg-white p-4 text-left transition hover:border-[#00BFFF]/50 hover:bg-gray-50 sm:flex-col sm:p-6 sm:text-center"
@@ -54,32 +51,6 @@ export default function Footer() {
                   monteirolocacoes.contato@gmail.com
                 </span>
               </span>
-            </a>
-            <a
-              href={WHATSAPP}
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-center gap-4 rounded-2xl border border-gray-200 bg-white p-4 text-left transition hover:border-[#00BFFF]/50 hover:bg-gray-50 sm:flex-col sm:p-6 sm:text-center"
-            >
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#25D366]/10 text-[#25D366]">
-                <WhatsAppIcon size={27} />
-              </span>
-              <span>
-                <strong className="block text-gray-900">WhatsApp</strong>
-                <span className="text-sm text-gray-600">67 98139-6452</span>
-              </span>
-            </a>
-          </div>
-
-          <div className="text-center">
-            <a
-              href={WHATSAPP}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-2 rounded-full bg-[#25D366] px-8 py-4 font-bold text-white shadow-lg transition hover:brightness-110"
-            >
-              <WhatsAppIcon size={22} white />
-              Falar no WhatsApp <ArrowUpRight size={18} />
             </a>
           </div>
         </div>
@@ -113,14 +84,6 @@ export default function Footer() {
                   {label}
                 </a>
               ))}
-              <a
-                href={WHATSAPP}
-                target="_blank"
-                rel="noreferrer"
-                className="hover:text-[#00BFFF]"
-              >
-                WhatsApp
-              </a>
             </nav>
           </div>
 
@@ -161,15 +124,6 @@ export default function Footer() {
                 className="grid h-11 w-11 place-items-center rounded-full bg-[#00BFFF] text-white transition hover:brightness-110"
               >
                 <Instagram size={20} />
-              </a>
-              <a
-                href={WHATSAPP}
-                target="_blank"
-                rel="noreferrer"
-                aria-label="WhatsApp da Monteiro Locações"
-                className="grid h-11 w-11 place-items-center rounded-full bg-[#25D366] text-white transition hover:brightness-110"
-              >
-                <WhatsAppIcon size={24} white />
               </a>
             </div>
           </div>

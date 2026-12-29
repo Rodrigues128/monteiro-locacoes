@@ -1,171 +1,166 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, LoaderCircle } from "lucide-react";
 import ProductCard from "@/components/site/ProductCard";
 import ProductDetail from "@/components/site/ProductDetail";
-import { fetchPublicProducts } from "@/lib/catalog";
+import { fetchPublicProductCategories, fetchPublicProductsByCategory, type Product } from "@/lib/catalog";
 
 /** @typedef {import("@/lib/catalog").Product} Product */
-/** @typedef {{ onAdd: (product: Product) => void, addedIds: string[] }} CatalogProps */
+/** @typedef {{ category: string, onAdd: (product: Product) => void, onDetails: (product: Product) => void, addedIds: string[], onDegraded: () => void }} CategoryCarouselProps */
 
-const catalogCategories = [
-  "Infláveis",
-  "Brinquedos",
-  "Jogos",
-  "Doces",
-  "Decoração",
-  "Estrutura",
-  "Serviços",
-];
-
-export default function Catalog(
-  /** @type {CatalogProps} */ { onAdd, addedIds },
+function CategoryCarousel(
+  /** @type {CategoryCarouselProps} */ { category, onAdd, onDetails, addedIds, onDegraded },
 ) {
-  const [category, setCategory] = useState("Todos");
-  const [selected, setSelected] = useState(
-    /** @type {Product | null} */ (null),
-  );
+  const sectionRef = useRef(/** @type {HTMLElement | null} */ (null));
+  const trackRef = useRef(/** @type {HTMLDivElement | null} */ (null));
+  const interacting = useRef(false);
+  const [nearViewport, setNearViewport] = useState(false);
   const [products, setProducts] = useState(/** @type {Product[]} */ ([]));
-  const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
   const [error, setError] = useState("");
-  const [source, setSource] = useState("live");
-  const [updatedAt, setUpdatedAt] = useState(/** @type {string | null} */ (null));
-
-  const loadCatalog = useCallback(async () => {
-    setLoading(true);
-    setError("");
-
-    try {
-      const result = await fetchPublicProducts();
-      setProducts(result.products);
-      setSource(result.source);
-      setUpdatedAt(result.updatedAt);
-    } catch {
-      setError("Não foi possível preparar o catálogo agora.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
 
   useEffect(() => {
-    void loadCatalog();
-  }, [loadCatalog]);
+    const target = sectionRef.current;
+    if (!target || typeof IntersectionObserver === "undefined") {
+      setNearViewport(true);
+      return undefined;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setNearViewport(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: "450px 0px" });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, []);
 
-  const categories = useMemo(
-    () => [
-      "Todos",
-      ...new Set([
-        ...catalogCategories,
-        ...products.map((product) => product.category),
-      ]),
-    ],
-    [products],
-  );
-  const visible =
-    category === "Todos"
-      ? products
-      : products.filter((product) => product.category === category);
+  const loadPage = useCallback(async (append = false) => {
+    if (!append && products.length) return;
+    if (append) setLoadingMore(true);
+    else setLoading(true);
+    setError("");
+    try {
+      const result = await fetchPublicProductsByCategory(category, append ? products.length : 0);
+      setProducts((current) => append ? [...current, ...result.products] : result.products);
+      setHasMore(result.hasMore);
+      setHasLoaded(true);
+      if (result.source !== "live") onDegraded();
+    } catch {
+      setError("Não foi possível carregar estes produtos agora.");
+    } finally {
+      setLoading(false);
+      setLoadingMore(false);
+    }
+  }, [category, onDegraded, products.length]);
 
-  const lastSavedLabel = updatedAt
-    ? new Intl.DateTimeFormat("pt-BR", {
-        dateStyle: "short",
-        timeStyle: "short",
-      }).format(new Date(updatedAt))
-    : null;
+  useEffect(() => {
+    if (nearViewport && !hasLoaded && !loading && !error) void loadPage();
+  }, [error, hasLoaded, loadPage, loading, nearViewport]);
+
+  useEffect(() => {
+    if (products.length < 2) return undefined;
+    const interval = window.setInterval(() => {
+      const track = trackRef.current;
+      if (!track || interacting.current) return;
+      const atEnd = track.scrollLeft + track.clientWidth >= track.scrollWidth - 24;
+      if (atEnd) track.scrollTo({ left: 0, behavior: "smooth" });
+      else track.scrollBy({ left: Math.max(280, track.clientWidth * 0.86), behavior: "smooth" });
+    }, 5000);
+    return () => window.clearInterval(interval);
+  }, [products.length]);
+
+  const scroll = (direction) => {
+    const track = trackRef.current;
+    if (!track) return;
+    track.scrollBy({ left: direction * Math.max(280, track.clientWidth * 0.86), behavior: "smooth" });
+  };
 
   return (
-    <section id="atracoes" className="bg-[#F9FAFB] px-5 py-24 lg:px-8">
-      <div className="mx-auto max-w-7xl">
-        <div className="mx-auto mb-12 max-w-2xl text-center">
-          <p className="mb-3 text-sm font-black uppercase tracking-[.2em] text-[#00BFFF]">
-            Catálogo
-          </p>
-          <h2 className="text-4xl font-black tracking-[-.03em] text-gray-900 sm:text-5xl">
-            Nossas Atrações
-          </h2>
-          <p className="mt-4 text-lg text-gray-500">
-            Tudo o que sua festa precisa, selecionado, higienizado e montado
-            pela nossa equipe.
-          </p>
+    <section ref={sectionRef} aria-label={`Produtos da categoria ${category}`} className="scroll-mt-28">
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="truncate text-xl font-black tracking-tight text-gray-900 sm:text-2xl">{category}</h3>
+          {products.length > 0 && <p className="mt-1 text-xs font-medium text-gray-400">{products.length}{hasMore ? "+" : ""} opções</p>}
         </div>
-
-        {!loading && source !== "live" && products.length > 0 && (
-          <div
-            role="status"
-            className="mb-8 flex flex-col items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-center text-sm text-amber-900 sm:flex-row sm:text-left"
-          >
-            <p>
-              <strong>Catálogo em modo de contingência.</strong>{" "}
-              {source === "cache"
-                ? `Exibimos a última versão salva${lastSavedLabel ? ` em ${lastSavedLabel}` : ""}.`
-                : source === "backup"
-                  ? `Exibimos a última cópia global publicada${lastSavedLabel ? ` em ${lastSavedLabel}` : ""}.`
-                  : "Exibimos uma versão local temporária enquanto reconectamos ao sistema."}
-            </p>
-            <button
-              type="button"
-              onClick={() => void loadCatalog()}
-              className="shrink-0 rounded-xl border border-amber-300 bg-white px-4 py-2 font-bold text-amber-900 transition hover:bg-amber-100"
-            >
-              Tentar novamente
-            </button>
-          </div>
-        )}
-
-        {!loading && products.length > 0 && (
-          <div className="mb-10 flex flex-wrap justify-center gap-2">
-            {categories.map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => setCategory(item)}
-                className={`whitespace-nowrap rounded-full px-5 py-2.5 text-sm font-bold transition ${category === item ? "bg-[#00BFFF] text-white shadow-md" : "bg-white text-gray-500 shadow-sm hover:text-gray-900"}`}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {loading && (
-          <p className="py-14 text-center text-gray-500">
-            Carregando atrações...
-          </p>
-        )}
-        {error && (
-          <p className="rounded-2xl bg-red-50 p-5 text-center text-red-700">
-            {error} Tente atualizar a página em alguns instantes.
-          </p>
-        )}
-        {!loading && !error && !products.length && (
-          <p className="py-14 text-center text-gray-500">
-            Ainda não há atrações disponíveis no catálogo.
-          </p>
-        )}
-        {!loading && !error && products.length > 0 && !visible.length && (
-          <p className="py-10 text-center text-gray-500">
-            Nenhum item cadastrado nesta categoria.
-          </p>
-        )}
-
-        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {visible.map((product) => (
-            <ProductCard
-              key={product.id}
-              product={product}
-              onAdd={onAdd}
-              onDetails={setSelected}
-              added={addedIds.includes(product.id)}
-            />
-          ))}
+        <div className="flex shrink-0 items-center gap-2">
+          <button type="button" onClick={() => scroll(-1)} aria-label={`Produtos anteriores de ${category}`} className="grid h-9 w-9 place-items-center rounded-full border border-gray-200 bg-white text-gray-600 transition hover:border-cyan-200 hover:text-cyan-700"><ArrowLeft size={16} /></button>
+          <button type="button" onClick={() => scroll(1)} aria-label={`Próximos produtos de ${category}`} className="grid h-9 w-9 place-items-center rounded-full border border-gray-200 bg-white text-gray-600 transition hover:border-cyan-200 hover:text-cyan-700"><ArrowRight size={16} /></button>
         </div>
       </div>
-      <ProductDetail
-        product={selected}
-        onClose={() => setSelected(null)}
-        onAdd={(product) => {
-          onAdd(product);
-          setSelected(null);
-        }}
-      />
+
+      {loading && <div className="grid min-h-52 place-items-center rounded-2xl border border-gray-100 bg-white text-sm font-semibold text-gray-400"><span className="inline-flex items-center gap-2"><LoaderCircle size={17} className="animate-spin" />Carregando {category.toLocaleLowerCase("pt-BR")}…</span></div>}
+      {error && <div role="status" className="rounded-2xl border border-rose-100 bg-rose-50 p-5 text-sm text-rose-700">{error}<button type="button" onClick={() => void loadPage()} className="ml-2 font-bold underline">Tentar novamente</button></div>}
+      {!loading && !error && products.length === 0 && nearViewport && <p className="rounded-2xl border border-dashed border-gray-200 bg-white p-5 text-sm text-gray-400">Nenhum produto publicado nesta categoria.</p>}
+
+      {products.length > 0 && <>
+        <div
+          ref={trackRef}
+          onMouseEnter={() => { interacting.current = true; }}
+          onMouseLeave={() => { interacting.current = false; }}
+          onTouchStart={() => { interacting.current = true; }}
+          onTouchEnd={() => { window.setTimeout(() => { interacting.current = false; }, 1800); }}
+          onFocus={() => { interacting.current = true; }}
+          onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) interacting.current = false; }}
+          className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {products.map((product) => <div key={product.id} className="w-[min(84vw,21rem)] shrink-0 snap-start sm:w-[calc((100%-1rem)/2)] xl:w-[calc((100%-2rem)/3)]">
+            <ProductCard product={product} onAdd={onAdd} onDetails={onDetails} added={addedIds.includes(product.id)} />
+          </div>)}
+        </div>
+        {hasMore && <button type="button" disabled={loadingMore} onClick={() => void loadPage(true)} className="mt-2 rounded-full border border-gray-200 bg-white px-4 py-2 text-xs font-bold text-gray-600 transition hover:border-cyan-200 hover:text-cyan-700 disabled:opacity-50">{loadingMore ? "Carregando…" : "Ver mais desta categoria"}</button>}
+      </>}
+    </section>
+  );
+}
+
+export default function Catalog({ onAdd, addedIds }: { onAdd: (product: Product) => void; addedIds: string[] }) {
+  const [categories, setCategories] = useState<string[]>([]);
+  const [selected, setSelected] = useState<Product | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [degraded, setDegraded] = useState(false);
+  const handleDegraded = useCallback(() => setDegraded(true), []);
+
+  useEffect(() => {
+    let active = true;
+    fetchPublicProductCategories()
+      .then((result) => {
+        if (!active) return;
+        setCategories(result.categories);
+        setDegraded(result.source !== "live");
+      })
+      .catch(() => { if (active) setError("Não foi possível preparar o catálogo agora."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  const categoryLinks = useMemo(() => categories, [categories]);
+
+  return (
+    <section id="atracoes" className="bg-[#F9FAFB] px-5 py-20 lg:px-8 lg:py-24">
+      <div className="mx-auto max-w-7xl">
+        <div className="mx-auto mb-10 max-w-2xl text-center sm:mb-14">
+          <p className="mb-3 text-sm font-black uppercase tracking-[.2em] text-[#00BFFF]">Catálogo</p>
+          <h2 className="text-4xl font-black tracking-[-.03em] text-gray-900 sm:text-5xl">Nossas Atrações</h2>
+          <p className="mt-4 text-base text-gray-500 sm:text-lg">Tudo o que sua festa precisa, selecionado, higienizado e montado pela nossa equipe.</p>
+        </div>
+
+        {!loading && degraded && <div role="status" className="mb-8 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">O catálogo está em modo de contingência e pode estar desatualizado.</div>}
+        {!loading && !error && categories.length > 1 && <nav aria-label="Categorias do catálogo" className="mb-9 flex gap-2 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {categoryLinks.map((category, index) => <button key={category} type="button" onClick={() => document.getElementById(`category-${index}`)?.scrollIntoView({ behavior: "smooth", block: "start" })} className="shrink-0 rounded-full border border-gray-200 bg-white px-4 py-2 text-xs font-bold text-gray-600 transition hover:border-cyan-200 hover:text-cyan-700 sm:text-sm">{category}</button>)}
+        </nav>}
+
+        {loading && <p className="py-14 text-center text-gray-500">Preparando categorias…</p>}
+        {error && <p role="alert" className="rounded-2xl bg-red-50 p-5 text-center text-red-700">{error} Tente atualizar a página em alguns instantes.</p>}
+        {!loading && !error && !categories.length && <p className="py-14 text-center text-gray-500">Ainda não há atrações disponíveis no catálogo.</p>}
+        {!loading && !error && <div className="space-y-12 sm:space-y-16">
+          {categories.map((category, index) => <div key={category} id={`category-${index}`} className="scroll-mt-28"><CategoryCarousel category={category} onAdd={onAdd} onDetails={setSelected} addedIds={addedIds} onDegraded={handleDegraded} /></div>)}
+        </div>}
+      </div>
+      <ProductDetail product={selected} onClose={() => setSelected(null)} onAdd={(product) => { onAdd(product); setSelected(null); }} />
     </section>
   );
 }
