@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { adminSupabase } from "@/lib/adminApi";
+import AdminMobileNav from "@/components/admin/AdminMobileNav";
 
 type EmptyStateProps = {
   icon: LucideIcon;
@@ -637,20 +638,12 @@ export default function AdminDashboard({ products, gallery, reservations, pendin
           </div>
         </aside>
 
-        <div className="min-w-0 flex-1 p-5 sm:p-8 lg:p-10">
+        <div className="min-w-0 flex-1 p-5 pb-24 sm:p-8 sm:pb-24 lg:p-10">
           <header className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3 lg:hidden"><img src="/images/logo.jpg" alt="Monteiro Locações" className="h-11 w-11 rounded-2xl object-cover" /><p className="font-black">MONTEIRO<br /><span className="text-xs tracking-[.18em] text-[#00BFFF]">LOCAÇÕES</span></p></div>
             <div className="hidden lg:block">{!overviewTab && <><p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#477664]">Painel administrativo</p><h1 className="mt-2 text-3xl font-black tracking-[-.04em] text-[#253d33]">{productsTab ? "Brinquedos e catálogo" : "Galeria"}</h1></>}</div>
             <div className="flex items-center gap-2"><a href="/" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold"><ExternalLink size={16} /> <span className="hidden sm:inline">Ver site</span></a><button onClick={onSignOut} className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-bold text-white"><LogOut size={16} /> <span className="hidden sm:inline">Sair</span></button></div>
           </header>
-
-          <div className="mt-7 grid gap-2 sm:grid-cols-2 lg:hidden">
-            <button onClick={() => setTab("overview")} className={`rounded-2xl px-4 py-3 text-sm font-bold ${overviewTab ? "bg-[#00BFFF] text-white" : "bg-white text-slate-600"}`}>Visão geral</button>
-            <button onClick={() => setTab("products")} className={`rounded-2xl px-4 py-3 text-sm font-bold ${productsTab ? "bg-[#00BFFF] text-white" : "bg-white text-slate-600"}`}>Catálogo ({products.length})</button>
-            <button onClick={() => setTab("gallery")} className={`rounded-2xl px-4 py-3 text-sm font-bold ${galleryTab ? "bg-[#00BFFF] text-white" : "bg-white text-slate-600"}`}>Galeria ({gallery.length})</button>
-            <Link to="/admin/reservas" className="rounded-2xl bg-white px-4 py-3 text-center text-sm font-bold text-slate-600">Reservas</Link>
-            <Link to="/admin/agendamentos" className="rounded-2xl bg-slate-950 px-4 py-3 text-center text-sm font-bold text-white">Importar mensagem</Link>
-          </div>
 
           {!overviewTab && productsTab && (<section aria-label="Resumo do catálogo" className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3">
             <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-cyan-50 text-[#00BFFF]"><PackageCheck size={20}/></span><div><p className="text-sm font-black">Catálogo de produtos</p><p className="text-xs text-slate-500">{products.length} produtos · {activeProducts} publicados</p></div></div><Link to="/" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"><ExternalLink size={15}/> Ver catálogo público</Link>
@@ -663,6 +656,7 @@ export default function AdminDashboard({ products, gallery, reservations, pendin
 
           {overviewTab ? <CrmOverview reservations={reservations} pendingReviewCount={pendingReviewCount} dashboardData={dashboardData} dashboardLoading={dashboardLoading} dashboardError={dashboardError} /> : productsTab ? <ProductCatalog products={products} productForm={productForm} setEditing={setEditing} onToggleProduct={onToggleProduct} onBulkToggleProducts={onBulkToggleProducts} onRemoveProduct={onRemoveProduct} /> : <GallerySection gallery={gallery} onUpload={onUploadGallery} onUpdate={onUpdateGallery} onRemove={onRemoveGallery} />}
         </div>
+        <AdminMobileNav counts={{ products: products.length, gallery: gallery.length, reservations: reservations.length, reviews: pendingReviewCount }} />
       </div>
     </main>
   );

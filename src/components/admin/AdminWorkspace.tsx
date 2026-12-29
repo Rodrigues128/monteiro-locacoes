@@ -18,6 +18,7 @@ import {
 import { useLocation } from "react-router-dom";
 import { Link } from "react-router-dom";
 import { adminSupabase as supabase } from "@/lib/adminApi";
+import AdminMobileNav from "@/components/admin/AdminMobileNav";
 
 type AdminWorkspaceProps = {
   children: ReactNode;
@@ -144,7 +145,7 @@ export default function AdminWorkspace({ children }: AdminWorkspaceProps) {
           </div>
         </aside>
 
-        <div className="min-w-0 flex-1 p-5 sm:p-8 lg:p-9">
+        <div className="min-w-0 flex-1 p-5 pb-24 sm:p-8 sm:pb-24 lg:p-9">
           <header className="flex items-center gap-3 lg:hidden">
             <img src="/images/logo.jpg" alt="Monteiro Locações" className="h-11 w-11 rounded-2xl object-cover" />
             <div>
@@ -152,11 +153,9 @@ export default function AdminWorkspace({ children }: AdminWorkspaceProps) {
               <p className="mt-1 text-[10px] font-black tracking-[.2em] text-[#00BFFF]">LOCAÇÕES</p>
             </div>
           </header>
-          <nav aria-label="Navegação administrativa" className="mt-6 flex gap-1 overflow-x-auto rounded-xl border border-[#e9ede9] bg-white p-1.5 shadow-sm lg:hidden">
-            <NavigationLinks items={[...contentItems, ...scheduleItems, ...commercialItems, ...managementItems]} counts={counts} compact />
-          </nav>
           {children}
         </div>
+        <AdminMobileNav counts={counts} />
       </div>
     </main>
   );
