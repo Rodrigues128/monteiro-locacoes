@@ -642,7 +642,6 @@ export default function AdminDashboard({ products, gallery, reservations, pendin
           <header className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3 lg:hidden"><img src="/images/logo.jpg" alt="Monteiro Locações" className="h-11 w-11 rounded-2xl object-cover" /><p className="font-black">MONTEIRO<br /><span className="text-xs tracking-[.18em] text-[#00BFFF]">LOCAÇÕES</span></p></div>
             <div className="hidden lg:block">{!overviewTab && <><p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#477664]">Painel administrativo</p><h1 className="mt-2 text-3xl font-black tracking-[-.04em] text-[#253d33]">{productsTab ? "Brinquedos e catálogo" : "Galeria"}</h1></>}</div>
-            <div className="flex items-center gap-2"><a href="/" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold"><ExternalLink size={16} /> <span className="hidden sm:inline">Ver site</span></a></div>
           </header>
 
           {!overviewTab && productsTab && (<section aria-label="Resumo do catálogo" className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3">
