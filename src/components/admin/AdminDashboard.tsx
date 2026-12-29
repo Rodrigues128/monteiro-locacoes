@@ -1,21 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  BarChart3,
-  Building2,
   CalendarDays,
   CalendarClock,
   Check,
-  ClipboardCheck,
   CircleDollarSign,
   ExternalLink,
-  FileCheck2,
-  FileText,
   ImagePlus,
   Images,
-  LayoutDashboard,
   List,
-  LogOut,
-  MessageSquarePlus,
   Search,
   SlidersHorizontal,
   PackageCheck,
@@ -23,7 +15,6 @@ import {
   Pencil,
   Power,
   ReceiptText,
-  Users,
   Trash2,
   WalletCards,
   X,
@@ -33,7 +24,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { adminSupabase } from "@/lib/adminApi";
-import AdminMobileNav from "@/components/admin/AdminMobileNav";
+import AdminLayout from "@/components/admin/AdminLayout";
 
 type EmptyStateProps = {
   icon: LucideIcon;
@@ -41,15 +32,6 @@ type EmptyStateProps = {
   description: string;
   action?: () => void;
   children?: ReactNode;
-};
-
-type SidebarLinkProps = {
-  href: string;
-  icon: LucideIcon;
-  children: ReactNode;
-  count?: number;
-  active?: boolean;
-  primary?: boolean;
 };
 
 function GalleryImageCard({ image, onUpdate, onRemove }) {
@@ -261,10 +243,6 @@ function GallerySection({ gallery, onUpload, onUpdate, onRemove }) {
       {!gallery.length ? <EmptyState icon={Images} title="Sua galeria ainda está vazia" description="Envie fotos de brinquedos e eventos para mostrar o trabalho da equipe no site."><label className="mt-6 cursor-pointer rounded-xl bg-[#00BFFF] px-5 py-3 text-sm font-bold text-white">Enviar primeiras fotos<input multiple type="file" accept="image/*" onChange={onUpload} className="hidden" /></label></EmptyState> : !filteredGallery.length ? <div className="mt-6 rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center"><p className="font-bold text-slate-700">Nenhuma foto encontrada</p><p className="mt-1 text-sm text-slate-500">Tente outra busca ou altere o filtro de publicação.</p></div> : <div className="mt-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{filteredGallery.map((image) => <GalleryImageCard key={image.id} image={image} onUpdate={onUpdate} onRemove={onRemove} />)}</div>}
     </section>
   );
-}
-
-function SidebarLink({ href, icon: Icon, children, count, active = false, primary = false }: SidebarLinkProps) {
-  return <Link to={href} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold transition ${active ? "bg-[#eff4f0] text-[#315745]" : primary ? "bg-[#477664] text-white hover:bg-[#315745]" : "text-[#77827a] hover:bg-[#f6f8f5] hover:text-[#365b49]"}`}><Icon size={17} /> {children}{count !== undefined && <span className={`ml-auto grid h-6 min-w-6 place-items-center rounded-md px-1 text-xs ${active ? "bg-white text-[#315745]" : primary ? "bg-white/20 text-white" : "bg-[#f0f2f0] text-slate-500"}`}>{count}</span>}</Link>;
 }
 
 function formatMoney(value) {
@@ -594,7 +572,7 @@ function CrmOverview({
   );
 }
 
-export default function AdminDashboard({ products, gallery, reservations, pendingReviewCount, dashboardData, dashboardLoading, dashboardError, tab, setTab, setEditing, productForm, onSignOut, onToggleProduct, onBulkToggleProducts, onRemoveProduct, onUploadGallery, onUpdateGallery, onRemoveGallery }) {
+export default function AdminDashboard({ products, gallery, reservations, pendingReviewCount, dashboardData, dashboardLoading, dashboardError, tab, setEditing, productForm, onSignOut, onToggleProduct, onBulkToggleProducts, onRemoveProduct, onUploadGallery, onUpdateGallery, onRemoveGallery }) {
   const overviewTab = tab === "overview";
   const productsTab = tab === "products";
   const galleryTab = tab === "gallery";
@@ -602,43 +580,8 @@ export default function AdminDashboard({ products, gallery, reservations, pendin
   const activeGallery = gallery.filter((image) => image.active).length;
 
   return (
-    <main className="min-h-screen bg-[#f7f8f6] text-[#25352e]">
-      <div className="min-h-screen lg:pl-64">
-        <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col overflow-y-auto border-r border-[#e9ede9] bg-white px-4 py-6 lg:flex">
-          <Link to="/admin" className="flex items-center gap-3 px-3"><img src="/images/logo.jpg" alt="Monteiro Locações" className="h-11 w-11 rounded-2xl object-cover" /><div><p className="font-black leading-none">MONTEIRO</p><p className="mt-1 text-[10px] font-black tracking-[.2em] text-[#00BFFF]">LOCAÇÕES</p></div></Link>
-          <p className="mt-10 px-3 text-[9px] font-bold uppercase tracking-[.12em] text-[#a3aca5]">Central de gestão</p>
-          <nav className="mt-3 space-y-1">
-            <button onClick={() => setTab("overview")} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition ${overviewTab ? "bg-[#eff4f0] text-[#315745]" : "text-[#77827a] hover:bg-[#f6f8f5] hover:text-[#365b49]"}`}><LayoutDashboard size={17} /> Visão geral</button>
-            <button onClick={() => setTab("products")} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition ${productsTab ? "bg-[#eff4f0] text-[#315745]" : "text-[#77827a] hover:bg-[#f6f8f5] hover:text-[#365b49]"}`}><LayoutDashboard size={17} /> Brinquedos e catálogo <span className={`ml-auto grid h-6 min-w-6 place-items-center rounded-md px-1 text-xs ${productsTab ? "bg-white text-[#315745]" : "bg-[#f0f2f0] text-slate-500"}`}>{products.length}</span></button>
-            <button onClick={() => setTab("gallery")} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition ${galleryTab ? "bg-[#eff4f0] text-[#315745]" : "text-[#77827a] hover:bg-[#f6f8f5] hover:text-[#365b49]"}`}><Images size={17} /> Galeria <span className={`ml-auto grid h-6 min-w-6 place-items-center rounded-md px-1 text-xs ${galleryTab ? "bg-white text-[#315745]" : "bg-[#f0f2f0] text-slate-500"}`}>{gallery.length}</span></button>
-          </nav>
-          <p className="mt-7 px-3 text-[9px] font-bold uppercase tracking-[.12em] text-[#a3aca5]">Operação diária</p>
-          <nav className="mt-3 space-y-1">
-            <SidebarLink href="/admin/reservas" icon={CalendarDays} count={reservations.length}>Reservas</SidebarLink>
-            <SidebarLink href="/admin/agendamentos/revisar" icon={ClipboardCheck} count={pendingReviewCount}>Revisar mensagens</SidebarLink>
-            <SidebarLink href="/admin/agendamentos" icon={MessageSquarePlus} primary>Importar mensagem</SidebarLink>
-          </nav>
-          <p className="mt-7 px-3 text-[9px] font-bold uppercase tracking-[.12em] text-[#a3aca5]">Comercial e financeiro</p>
-          <nav className="mt-3 space-y-1">
-            <SidebarLink href="/admin/clientes" icon={Users}>Clientes</SidebarLink>
-            <SidebarLink href="/admin/orcamentos" icon={FileText}>Orçamentos</SidebarLink>
-            <SidebarLink href="/admin/financeiro" icon={WalletCards}>Financeiro</SidebarLink>
-            <SidebarLink href="/admin/contratos" icon={FileCheck2}>Contratos</SidebarLink>
-            <SidebarLink href="/admin/recibos" icon={ReceiptText}>Recibos</SidebarLink>
-          </nav>
-          <p className="mt-7 px-3 text-[9px] font-bold uppercase tracking-[.12em] text-[#a3aca5]">Gestão</p>
-          <nav className="mt-3 space-y-1">
-            <SidebarLink href="/admin/estatisticas" icon={BarChart3}>Estatísticas</SidebarLink>
-            <SidebarLink href="/admin/empresa" icon={Building2}>Empresa</SidebarLink>
-          </nav>
-          <div className="mt-auto space-y-2 border-t border-[#e9ede9] pt-4">
-            <div className="rounded-lg bg-[#f7f8f6] px-3 py-3"><p className="text-xs font-semibold text-slate-400">Gestão Monteiro</p><p className="mt-1 text-sm font-bold text-[#3b4941]">Painel administrativo</p></div>
-            <a href="/" className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-[#77827a] transition hover:bg-[#f6f8f5] hover:text-[#365b49]"><ExternalLink size={17} /> Ver site público</a>
-            <button onClick={onSignOut} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-[#77827a] transition hover:bg-rose-50 hover:text-rose-700"><LogOut size={17} /> Sair do painel</button>
-          </div>
-        </aside>
-
-        <div className="min-w-0 flex-1 p-5 pb-24 sm:p-8 sm:pb-24 lg:p-10">
+    <AdminLayout counts={{ products: products.length, gallery: gallery.length, reservations: reservations.length, reviews: pendingReviewCount }} onSignOut={onSignOut}>
+        <div className="min-w-0">
           <header className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3 lg:hidden"><img src="/images/logo.jpg" alt="Monteiro Locações" className="h-11 w-11 rounded-2xl object-cover" /><p className="font-black">MONTEIRO<br /><span className="text-xs tracking-[.18em] text-[#00BFFF]">LOCAÇÕES</span></p></div>
             <div className="hidden lg:block">{!overviewTab && <><p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#477664]">Painel administrativo</p><h1 className="mt-2 text-3xl font-black tracking-[-.04em] text-[#253d33]">{productsTab ? "Brinquedos e catálogo" : "Galeria"}</h1></>}</div>
@@ -655,8 +598,6 @@ export default function AdminDashboard({ products, gallery, reservations, pendin
 
           {overviewTab ? <CrmOverview reservations={reservations} pendingReviewCount={pendingReviewCount} dashboardData={dashboardData} dashboardLoading={dashboardLoading} dashboardError={dashboardError} /> : productsTab ? <ProductCatalog products={products} productForm={productForm} setEditing={setEditing} onToggleProduct={onToggleProduct} onBulkToggleProducts={onBulkToggleProducts} onRemoveProduct={onRemoveProduct} /> : <GallerySection gallery={gallery} onUpload={onUploadGallery} onUpdate={onUpdateGallery} onRemove={onRemoveGallery} />}
         </div>
-        <AdminMobileNav counts={{ products: products.length, gallery: gallery.length, reservations: reservations.length, reviews: pendingReviewCount }} onSignOut={onSignOut} />
-      </div>
-    </main>
+    </AdminLayout>
   );
 }

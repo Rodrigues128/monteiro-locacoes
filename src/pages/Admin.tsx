@@ -845,9 +845,6 @@ export default function Admin() {
   const [tab, setTab] = useState(getInitialTab);
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(/** @type {boolean | null} */ null);
-  const selectTab = (nextTab) => {
-    navigate(nextTab === "overview" ? "/admin" : `/admin?tab=${nextTab}`);
-  };
   const reload = async () => {
     setDashboardLoading(true);
     setDashboardError("");
@@ -922,6 +919,16 @@ export default function Admin() {
     let active = true;
 
     const restoreSession = async () => {
+      if (new URLSearchParams(search).get("logout") === "1") {
+        await supabase.auth.signOut();
+        if (active) {
+          setSession(null);
+          setLoading(false);
+          navigate("/admin", { replace: true });
+        }
+        return;
+      }
+
       const {
         data: { session: storedSession },
       } = await supabase.auth.getSession();
@@ -1137,7 +1144,6 @@ export default function Admin() {
         dashboardLoading={dashboardLoading}
         dashboardError={dashboardError}
         tab={tab}
-        setTab={selectTab}
         setEditing={setEditing}
         productForm={
           editing && (
