@@ -1,4 +1,4 @@
-import { ArrowUpRight, Check, Eye } from "lucide-react";
+import { Check, Eye } from "lucide-react";
 import { Image } from "@/components/ui/image";
 import { hasProductDetails } from "@/lib/catalog";
 
@@ -30,9 +30,6 @@ export default function ProductCard(
               {product.size}
             </span>
           )}
-          <span className="absolute bottom-4 right-4 grid h-10 w-10 place-items-center rounded-full bg-[#00BFFF] text-white opacity-0 shadow-lg transition group-hover:opacity-100">
-            <ArrowUpRight size={18} />
-          </span>
       </button>
       <div className="flex flex-1 flex-col p-4 sm:p-5">
         <h3 className="line-clamp-2 min-h-12 text-lg font-black text-gray-900 sm:text-xl">{product.name}</h3>
