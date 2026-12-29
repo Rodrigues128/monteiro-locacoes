@@ -15,7 +15,7 @@ export default function ProductCard(
 ) {
   return (
     <article className="group flex flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-xl">
-      <button type="button" onClick={() => onDetails(product)} className="group/image relative block h-48 w-full overflow-hidden bg-gray-50 text-left sm:h-52" aria-label={`Ver detalhes de ${product.name}`}>
+      <div className="relative block h-48 w-full overflow-hidden bg-gray-50 sm:h-52">
           <Image
             src={product.image}
             onError={(event) => {
@@ -30,7 +30,7 @@ export default function ProductCard(
               {product.size}
             </span>
           )}
-      </button>
+      </div>
       <div className="flex flex-1 flex-col p-4 sm:p-5">
         <h3 className="line-clamp-2 min-h-12 text-lg font-black text-gray-900 sm:text-xl">{product.name}</h3>
         {product.description && (
