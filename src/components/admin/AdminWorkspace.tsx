@@ -155,7 +155,7 @@ export default function AdminWorkspace({ children }: AdminWorkspaceProps) {
           </header>
           {children}
         </div>
-        <AdminMobileNav counts={counts} />
+        <AdminMobileNav counts={counts} onSignOut={() => { void supabase?.auth.signOut(); }} />
       </div>
     </main>
   );

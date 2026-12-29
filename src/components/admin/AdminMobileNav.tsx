@@ -8,6 +8,7 @@ import {
   FileText,
   Images,
   LayoutDashboard,
+  LogOut,
   Menu,
   MessageSquarePlus,
   PackageCheck,
@@ -39,7 +40,7 @@ const moreGroups: { label: string; items: Item[] }[] = [
   ] },
 ];
 
-export default function AdminMobileNav({ counts }: { counts: Counts }) {
+export default function AdminMobileNav({ counts, onSignOut }: { counts: Counts; onSignOut: () => void }) {
   const { pathname, search } = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
   const tab = new URLSearchParams(search).get("tab");
@@ -63,6 +64,9 @@ export default function AdminMobileNav({ counts }: { counts: Counts }) {
           {moreGroups.map((group) => <div key={group.label}><p className="mb-1 px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">{group.label}</p><div className="grid grid-cols-2 gap-1">
             {group.items.map((item) => { const Icon = item.icon; const active = pathname === item.href; const count = item.label === "Revisar mensagens" ? counts.reviews : undefined; return <Link key={item.href} to={item.href} onClick={() => setMoreOpen(false)} aria-current={active ? "page" : undefined} className={`flex min-h-12 items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold transition ${active ? "bg-[#eff4f0] text-[#315745]" : "text-slate-600 hover:bg-slate-50"}`}><Icon size={16} className="shrink-0" /><span className="min-w-0 flex-1 truncate">{item.label}</span>{count !== undefined && <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px]">{count}</span>}</Link>; })}
           </div></div>)}
+        </div>
+        <div className="mt-4 border-t border-slate-100 pt-3">
+          <button type="button" onClick={() => { setMoreOpen(false); onSignOut(); }} className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2.5 text-sm font-bold text-rose-700 transition hover:bg-rose-50"><LogOut size={17} /> Sair do painel</button>
         </div>
       </section>}
       <nav aria-label="Navegação principal" className="fixed inset-x-0 bottom-0 z-50 border-t border-slate-200/80 bg-white/95 px-2 pt-2 shadow-[0_-8px_30px_-24px_rgba(15,23,42,0.35)] backdrop-blur-xl pb-[calc(0.5rem+env(safe-area-inset-bottom))] lg:hidden">
