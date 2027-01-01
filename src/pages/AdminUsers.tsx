@@ -22,6 +22,30 @@ async function getInvokeErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Não foi possível concluir a operação.";
 }
 
+function getInvokeStatus(error: unknown) {
+  const context = error && typeof error === "object" && "context" in error
+    ? (error as { context?: unknown }).context
+    : null;
+  return context instanceof Response ? context.status : null;
+}
+
+async function invokeManageStaff(body: Record<string, unknown>) {
+  if (!supabase) throw new Error("Supabase não está configurado.");
+  let result = await supabase.functions.invoke("manage-staff", { body });
+  if (result.error && getInvokeStatus(result.error) === 401) {
+    const { data, error: refreshError } = await supabase.auth.refreshSession();
+    if (data.session && !refreshError) {
+      result = await supabase.functions.invoke("manage-staff", { body });
+    } else {
+      await supabase.auth.signOut({ scope: "local" });
+      window.location.replace("/admin");
+      throw new Error("Sua sessão expirou. Entre novamente.");
+    }
+  }
+  if (result.error) throw result.error;
+  return result.data;
+}
+
 export default function AdminUsers() {
   const [users, setUsers] = useState<StaffUser[]>([]);
   const [loading, setLoading] = useState(true);
@@ -33,8 +57,7 @@ export default function AdminUsers() {
     setLoading(true);
     try {
       if (!supabase || isAdminApiConfigured) throw new Error("A gestão segura de usuários precisa ser habilitada no backend Supabase para este ambiente.");
-      const { data, error } = await supabase.functions.invoke("manage-staff", { body: { action: "list" } });
-      if (error) throw error;
+      const data = await invokeManageStaff({ action: "list" });
       setUsers(data.users ?? []);
     } catch (error) {
       setNotice(await getInvokeErrorMessage(error));
@@ -48,8 +71,7 @@ export default function AdminUsers() {
     if (!supabase || isAdminApiConfigured) return;
     setBusy(true); setNotice("");
     try {
-      const { error } = await supabase.functions.invoke("manage-staff", { body: { action: "create", ...form } });
-      if (error) throw error;
+      await invokeManageStaff({ action: "create", ...form });
       setForm({ displayName: "", email: "", password: "", role: "attendant" });
       setNotice("Acesso criado. Entregue a senha temporária ao colaborador por um canal seguro.");
       await load();
@@ -61,8 +83,7 @@ export default function AdminUsers() {
     if (!supabase || isAdminApiConfigured) return;
     setBusy(true); setNotice("");
     try {
-      const { error } = await supabase.functions.invoke("manage-staff", { body: { action: "update", userId: user.user_id, displayName: user.display_name, role: changes.role ?? user.role, isActive: changes.is_active ?? user.is_active } });
-      if (error) throw error;
+      await invokeManageStaff({ action: "update", userId: user.user_id, displayName: user.display_name, role: changes.role ?? user.role, isActive: changes.is_active ?? user.is_active });
       await load();
     } catch (error) { setNotice(await getInvokeErrorMessage(error)); }
     finally { setBusy(false); }
