@@ -8,6 +8,20 @@ import { StaffRole, staffRoleLabels } from "@/lib/staffPermissions";
 type StaffUser = { user_id: string; display_name: string; email: string; role: StaffRole; is_active: boolean; created_at?: string };
 const roleOptions = Object.entries(staffRoleLabels) as [StaffRole, string][];
 
+async function getInvokeErrorMessage(error: unknown) {
+  const context = error && typeof error === "object" && "context" in error
+    ? (error as { context?: unknown }).context
+    : null;
+  if (context instanceof Response) {
+    try {
+      const body = await context.clone().json() as { error?: unknown; message?: unknown };
+      if (typeof body.error === "string") return body.error;
+      if (typeof body.message === "string") return body.message;
+    } catch { /* Fall back to the SDK message when the response isn't JSON. */ }
+  }
+  return error instanceof Error ? error.message : "Não foi possível concluir a operação.";
+}
+
 export default function AdminUsers() {
   const [users, setUsers] = useState<StaffUser[]>([]);
   const [loading, setLoading] = useState(true);
@@ -23,7 +37,7 @@ export default function AdminUsers() {
       if (error) throw error;
       setUsers(data.users ?? []);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Não foi possível carregar a equipe.");
+      setNotice(await getInvokeErrorMessage(error));
     } finally { setLoading(false); }
   }, []);
 
@@ -39,7 +53,7 @@ export default function AdminUsers() {
       setForm({ displayName: "", email: "", password: "", role: "attendant" });
       setNotice("Acesso criado. Entregue a senha temporária ao colaborador por um canal seguro.");
       await load();
-    } catch (error) { setNotice(error instanceof Error ? error.message : "Não foi possível criar o acesso."); }
+    } catch (error) { setNotice(await getInvokeErrorMessage(error)); }
     finally { setBusy(false); }
   };
 
@@ -50,7 +64,7 @@ export default function AdminUsers() {
       const { error } = await supabase.functions.invoke("manage-staff", { body: { action: "update", userId: user.user_id, displayName: user.display_name, role: changes.role ?? user.role, isActive: changes.is_active ?? user.is_active } });
       if (error) throw error;
       await load();
-    } catch (error) { setNotice(error instanceof Error ? error.message : "Não foi possível atualizar o acesso."); }
+    } catch (error) { setNotice(await getInvokeErrorMessage(error)); }
     finally { setBusy(false); }
   };
 
