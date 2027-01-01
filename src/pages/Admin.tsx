@@ -34,6 +34,7 @@ import {
 } from "@/lib/supabase";
 import { adminSupabase as supabase } from "@/lib/adminApi";
 import AdminDashboard from "@/components/admin/AdminDashboard";
+import { getStaffHome, type StaffRole } from "@/lib/staffPermissions";
 
 const emptyProduct = {
   name: "",
@@ -845,6 +846,7 @@ export default function Admin() {
   const [tab, setTab] = useState(getInitialTab);
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(/** @type {boolean | null} */ null);
+  const [staffRole, setStaffRole] = useState(/** @type {StaffRole | null} */ null);
   const reload = async () => {
     setDashboardLoading(true);
     setDashboardError("");
@@ -978,7 +980,7 @@ export default function Admin() {
     setIsAdmin(null);
     supabase
       .from("admin_users")
-      .select("user_id")
+      .select("role, is_active")
       .eq("user_id", session.user.id)
       .maybeSingle()
       .then(({ data, error }) => {
@@ -986,9 +988,14 @@ export default function Admin() {
           setNotice(
             `Não foi possível confirmar sua permissão: ${error.message}`,
           );
-        setIsAdmin(Boolean(data) && !error);
+        const role = data?.is_active ? data.role : null;
+        setStaffRole(role);
+        setIsAdmin(role === "admin" && !error);
       });
   }, [session]);
+  useEffect(() => {
+    if (session && isAdmin === false && staffRole) navigate(getStaffHome(staffRole), { replace: true });
+  }, [session, isAdmin, staffRole, navigate]);
   useEffect(() => {
     if (session && isAdmin)
       reload().catch((error) =>
@@ -1107,32 +1114,12 @@ export default function Admin() {
         Verificando permissões...
       </main>
     );
-  if (!isAdmin)
+  if (isAdmin === false && staffRole)
     return (
-      <main className="grid min-h-screen place-items-center bg-slate-50 p-5 text-center">
-        <section className="max-w-lg rounded-3xl border border-amber-100 bg-white p-8 shadow-xl">
-          <p className="text-sm font-black uppercase tracking-widest text-amber-600">
-            Acesso sem permissão
-          </p>
-          <h1 className="mt-3 text-3xl font-black text-slate-900">
-            Seu usuário ainda não é administrador
-          </h1>
-          <p className="mt-4 leading-relaxed text-slate-500">
-            Para cadastrar produtos e enviar fotos, execute no SQL Editor do
-            Supabase o comando abaixo com o UUID do usuário logado.
-          </p>
-          <pre className="mt-6 overflow-auto rounded-2xl bg-slate-950 p-4 text-left text-sm text-cyan-200">
-            insert into public.admin_users (user_id) values ('UUID_DO_USUÁRIO');
-          </pre>
-          <button
-            onClick={() => supabase.auth.signOut()}
-            className="mt-6 rounded-xl bg-slate-950 px-5 py-3 font-bold text-white"
-          >
-            Sair
-          </button>
-        </section>
-      </main>
+      <main className="grid min-h-screen place-items-center bg-slate-50 p-5 text-center">Verificando seu perfil...</main>
     );
+  if (isAdmin === false)
+    return <main className="grid min-h-screen place-items-center bg-slate-50 p-5 text-center"><section className="max-w-md rounded-3xl border border-slate-200 bg-white p-8 shadow-xl"><p className="text-xs font-black uppercase tracking-widest text-rose-600">Acesso indisponível</p><h1 className="mt-3 text-2xl font-black text-slate-900">Peça ao ADM para liberar seu perfil</h1><p className="mt-3 text-sm leading-6 text-slate-500">Esta conta não tem um perfil ativo para acessar o painel.</p><button onClick={() => supabase.auth.signOut()} className="mt-6 rounded-xl bg-slate-950 px-5 py-3 text-sm font-bold text-white">Sair</button></section></main>;
   return (
     <>
       <AdminDashboard
