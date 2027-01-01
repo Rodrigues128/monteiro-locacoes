@@ -15,11 +15,11 @@ import {
   LoaderCircle,
   ListChecks,
   LockKeyhole,
-  Mail,
   Plus,
   PackagePlus,
   ShieldCheck,
   Trash2,
+  UserRound,
   X,
   Wrench,
 } from "lucide-react";
@@ -31,6 +31,7 @@ import {
   getSessionPersistence,
   setSessionPersistence,
   STORAGE_BUCKET,
+  supabase as authSupabase,
 } from "@/lib/supabase";
 import { adminSupabase as supabase } from "@/lib/adminApi";
 import AdminDashboard from "@/components/admin/AdminDashboard";
@@ -182,7 +183,7 @@ function DeleteConfirmation({ target, busy, onCancel, onConfirm }) {
 /** @typedef {{ onLogin: () => void }} LoginProps */
 
 function Login(/** @type {LoginProps} */ { onLogin }) {
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -190,18 +191,26 @@ function Login(/** @type {LoginProps} */ { onLogin }) {
   const [keepSignedIn, setKeepSignedIn] = useState(getSessionPersistence);
   const submit = async (event) => {
     event.preventDefault();
-    if (!supabase) return;
+    if (!authSupabase) return;
     setLoading(true);
     setError("");
     setSessionPersistence(keepSignedIn);
-    const { error: loginError } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-      remember: keepSignedIn,
+    let loginError = null;
+    const { data: loginData, error: requestError } = await authSupabase.functions.invoke("staff-login", {
+      body: { username: username.trim(), password },
     });
+    if (requestError || !loginData?.access_token || !loginData?.refresh_token) {
+      loginError = requestError ?? new Error("Usuário ou senha inválidos.");
+    } else {
+      const { error } = await authSupabase.auth.setSession({
+        access_token: loginData.access_token,
+        refresh_token: loginData.refresh_token,
+      });
+      loginError = error;
+    }
     setPassword("");
     setLoading(false);
-    if (loginError) setError("E-mail ou senha inválidos.");
+    if (loginError) setError("Usuário ou senha inválidos.");
     else onLogin();
   };
   return (
@@ -273,7 +282,7 @@ function Login(/** @type {LoginProps} */ { onLogin }) {
               Bem-vindo de volta
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-slate-500">
-              Entre com seus dados para administrar o conteúdo do site.
+            Entre com seu nome de usuário e senha para acessar o painel.
             </p>
             {error && (
               <p className="mt-6 rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
@@ -282,19 +291,19 @@ function Login(/** @type {LoginProps} */ { onLogin }) {
             )}
             <div className="mt-8 space-y-5">
               <label className="block text-sm font-bold text-slate-700">
-                E-mail
+                Nome de usuário
                 <div className="relative mt-2">
-                  <Mail
+                  <UserRound
                     className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
                     size={19}
                   />
                   <input
                     required
-                    autoComplete="email"
-                    type="email"
-                    value={email}
-                    onChange={(event) => setEmail(event.target.value)}
-                    placeholder="seuemail@exemplo.com"
+                    autoComplete="username"
+                    type="text"
+                    value={username}
+                    onChange={(event) => setUsername(event.target.value)}
+                    placeholder="Digite seu nome de usuário"
                     className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3.5 pl-12 pr-4 text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#00BFFF] focus:bg-white focus:ring-4 focus:ring-[#00BFFF]/10"
                   />
                 </div>

@@ -44,42 +44,38 @@ Deno.serve(async (request) => {
   const action = input.action;
   if (action === "list") {
     const { data: profiles, error } = await serviceClient.from("admin_users")
-      .select("user_id, display_name, role, is_active, created_at, updated_at")
+      .select("user_id, display_name, username, role, is_active, created_at, updated_at")
       .order("display_name", { ascending: true });
     if (error) return json(500, { error: "Não foi possível carregar os usuários." });
-
-    const authUsers = [];
-    for (let page = 1; page <= 10; page += 1) {
-      const { data, error: listError } = await serviceClient.auth.admin.listUsers({ page, perPage: 1000 });
-      if (listError) return json(500, { error: "Não foi possível carregar os e-mails dos usuários." });
-      authUsers.push(...data.users);
-      if (data.users.length < 1000) break;
-    }
-    const emailById = new Map(authUsers.map((authUser) => [authUser.id, authUser.email ?? ""]));
-    return json(200, { users: (profiles ?? []).map((profile) => ({ ...profile, email: emailById.get(profile.user_id) ?? "" })) });
+    return json(200, { users: profiles ?? [] });
   }
 
   if (action === "create") {
     const displayName = String(input.displayName ?? "").trim();
-    const email = String(input.email ?? "").trim().toLowerCase();
+    const username = String(input.username ?? "").trim().toLowerCase();
     const password = String(input.password ?? "");
     const role = String(input.role ?? "");
     if (!displayName || displayName.length > 100) return json(400, { error: "Informe o nome (até 100 caracteres)." });
-    if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 254) return json(400, { error: "Informe um e-mail válido." });
+    if (!/^[a-z0-9._-]{3,32}$/.test(username)) return json(400, { error: "Use um nome de usuário único com 3 a 32 caracteres: letras, números, ponto, hífen ou sublinhado." });
     if (password.length < 12) return json(400, { error: "A senha temporária precisa ter pelo menos 12 caracteres." });
     if (!roles.has(role)) return json(400, { error: "Selecione um perfil válido." });
 
+    const { data: existing } = await serviceClient.from("admin_users").select("user_id").eq("username", username).maybeSingle();
+    if (existing) return json(409, { error: "Este nome de usuário já está em uso." });
+    // Supabase Auth still needs an internal email identifier. It is generated here and never shown to staff.
+    const internalEmail = `${username}@staff.monteiro.invalid`;
     const { data: created, error: createError } = await serviceClient.auth.admin.createUser({
-      email,
+      email: internalEmail,
       password,
       email_confirm: true,
-      user_metadata: { display_name: displayName },
+      user_metadata: { display_name: displayName, username },
     });
-    if (createError || !created.user) return json(400, { error: createError?.message ?? "Não foi possível criar o login." });
+    if (createError || !created.user) return json(400, { error: createError?.message?.includes("already been registered") ? "Este nome de usuário já está em uso." : createError?.message ?? "Não foi possível criar o login." });
 
     const { error: profileError } = await serviceClient.from("admin_users").insert({
       user_id: created.user.id,
       display_name: displayName,
+      username,
       role,
       is_active: true,
     });
@@ -87,7 +83,7 @@ Deno.serve(async (request) => {
       await serviceClient.auth.admin.deleteUser(created.user.id);
       return json(500, { error: "Não foi possível salvar o perfil. O login temporário foi cancelado." });
     }
-    return json(201, { user: { user_id: created.user.id, display_name: displayName, email, role, is_active: true } });
+    return json(201, { user: { user_id: created.user.id, display_name: displayName, username, role, is_active: true } });
   }
 
   if (action === "update") {
@@ -122,6 +118,24 @@ Deno.serve(async (request) => {
       return json(500, { error: "O perfil foi atualizado, mas não foi possível alterar o bloqueio da conta." });
     }
     return json(200, { user: { user_id: userId, display_name: displayName, role, is_active: isActive } });
+  }
+
+  if (action === "delete") {
+    const userId = String(input.userId ?? "");
+    if (!userId) return json(400, { error: "Usuário inválido." });
+    if (userId === user.id) return json(400, { error: "Você não pode excluir o próprio acesso." });
+    const { data: target, error: targetError } = await serviceClient.from("admin_users")
+      .select("user_id, role, is_active").eq("user_id", userId).maybeSingle();
+    if (targetError || !target) return json(404, { error: "Usuário não encontrado." });
+    if (target.role === "admin" && target.is_active) {
+      const { count, error: countError } = await serviceClient.from("admin_users")
+        .select("user_id", { count: "exact", head: true }).eq("role", "admin").eq("is_active", true);
+      if (countError) return json(500, { error: "Não foi possível validar os administradores ativos." });
+      if ((count ?? 0) <= 1) return json(400, { error: "Mantenha pelo menos um ADM ativo." });
+    }
+    const { error: deleteError } = await serviceClient.auth.admin.deleteUser(userId);
+    if (deleteError) return json(500, { error: "Não foi possível excluir o acesso." });
+    return json(200, { deleted: true, userId });
   }
 
   return json(400, { error: "Ação não reconhecida." });
